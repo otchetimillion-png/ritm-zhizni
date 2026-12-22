@@ -1,6 +1,6 @@
 (()=>{
- const project='',endpoint=''
- if(!project||!endpoint)return
+ const project='6b2ae757003bbfa07b14',endpoint='https://fra.cloud.appwrite.io/v1'
+ if(!project||!endpoint||!window.RitmSDK)return
  const {Client,Account,ID}=RitmSDK
  const api=new Account(new Client().setEndpoint(endpoint).setProject(project))
  const dialog=document.querySelector('#profile')
@@ -29,13 +29,13 @@
  const login=find('#login'),verify=find('#verify'),person=find('#person'),msg=find('[role=status]')
  const input=f=>f.querySelector('input')
  window.paintAccount=()=>{
-  document.querySelector('.guest').textContent=user?'Профиль':'Гость'
+  document.querySelector('.guest').textContent=user?'Профиль':'Войти'
   document.querySelector('#localStatus').textContent=user?'Только на этом устройстве · Без синхронизации':'Гостевой режим · Без синхронизации'
  }
  function show(){
   login.hidden=!!user||!!token;verify.hidden=!token;person.hidden=!user
   find('h3').textContent=user?'Профиль':token?'Проверь почту':'Вход по почте'
-  find('#info').textContent=user?user.email:token?'Введи 6 цифр из письма для '+input(login).value:'Appwrite отправит одноразовый код. При первом входе создаётся аккаунт. Можно продолжить без регистрации.'
+  find('#info').textContent=user?user.email:token?'Введи 6 цифр из письма для '+input(login).value:'Appwrite отправит одноразовый код. При первом запросе создаётся аккаунт. Имя и почта хранятся в Appwrite во Франкфурте. Можно продолжить без регистрации.'
   input(person).value=user?.name||''
   find('#leave').textContent=user?'Закрыть':'Продолжить без входа'
   window.paintAccount()
