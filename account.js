@@ -27,7 +27,35 @@
  <button id="leave"></button>`
  const find=s=>dialog.querySelector(s)
  const login=find('#login'),verify=find('#verify'),person=find('#person'),msg=find('[role=status]')
- const input=f=>f.querySelector('input')
+ const input=f=>f.querySelector('input,[role=textbox]')
+ // Keep the native mobile keyboard. Desktop browsers may ignore autocomplete=off.
+ if(matchMedia('(pointer:fine)').matches && 'contentEditable' in document.body){
+  for(const form of [login,person]){
+   const original=input(form)
+   const box=document.createElement('span')
+   try{box.contentEditable='plaintext-only'}catch{continue}
+   box.setAttribute('role','textbox')
+   box.setAttribute('aria-label',original.parentElement.textContent.trim())
+   box.setAttribute('aria-required','true')
+   box.spellcheck=false
+   box.style.cssText='display:block;white-space:pre;overflow:auto;scrollbar-width:none;padding:10px;background:#111216;border-radius:10px;margin:5px 0;cursor:text;min-height:44px'
+   Object.defineProperty(box,'value',{get:()=>box.textContent.replace(/[\r\n]+/g,' ').trim(),set:v=>{box.textContent=v}})
+   box.onkeydown=e=>{
+    if(e.key==='Enter'&&!e.isComposing){e.preventDefault();form.requestSubmit()}
+   }
+   box.oninput=()=>{msg.textContent=''}
+   form.addEventListener('reset',()=>{box.value=''})
+   form.addEventListener('submit',e=>{
+    original.value=box.value
+    if(!box.value||box.value.length>original.maxLength||!original.validity.valid){
+     e.preventDefault();e.stopImmediatePropagation()
+     msg.textContent=form===login?'Проверь адрес почты':'Введи имя длиной до 80 символов'
+     box.focus()
+    }
+   },true)
+   original.replaceWith(box)
+  }
+ }
  window.paintAccount=()=>{
   const button=document.querySelector('.guest')
   const name=user?.name?.trim()
@@ -48,10 +76,11 @@
   busy=true;msg.textContent='Подключение…'
   const controls=dialog.querySelectorAll('form button, input')
   controls.forEach(el=>el.disabled=true)
+  dialog.querySelectorAll('[role=textbox]').forEach(el=>el.inert=true)
   try{msg.textContent=await action()||''}
   catch(e){
    msg.textContent=e.code===429?'Слишком много попыток. Попробуй позже.':token&&[400,401].includes(e.code)?'Проверь код или запроси новый.':'Не удалось подключиться. Проверь интернет и повтори попытку.'
-  }finally{busy=false;controls.forEach(el=>el.disabled=false)}
+  }finally{busy=false;dialog.querySelectorAll('[role=textbox]').forEach(el=>el.inert=false);controls.forEach(el=>el.disabled=false)}
  }
  async function restore(){
   try{user=await api.get()}catch(e){if(e.code!==401)throw e;user=null}
