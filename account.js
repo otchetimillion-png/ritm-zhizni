@@ -23,7 +23,7 @@
  <button type="button" class="on">Выйти на этом устройстве</button>
  </form>
  <p role="status"></p>
- <small id="syncHint"></small><button class="on" id="moveGuest" hidden>Перенести записи с устройства</button><button id="syncNow" hidden>Синхронизировать сейчас</button>
+ <small id="syncHint"></small><button class="on" id="moveGuest" hidden>Перенести записи с устройства</button>
  <button id="leave"></button>`
  const find=s=>dialog.querySelector(s)
  const login=find('#login'),verify=find('#verify'),person=find('#person'),msg=find('[role=status]')
@@ -33,7 +33,6 @@
   journal.paint()
  }
  function show(){
-  find('#syncNow').hidden=!user
   login.hidden=!!user||!!token;verify.hidden=!token;person.hidden=!user
   find('h3').textContent=user?'Профиль':token?'Проверь почту':'Вход по почте'
   find('#info').textContent=user?user.email:token?'Введи 6 цифр из письма для '+input(login).value:'Appwrite отправит одноразовый код. При первом запросе создаётся аккаунт. Имя и почта хранятся в Appwrite во Франкфурте. Можно продолжить без регистрации.'
@@ -75,9 +74,12 @@
   try{await api.deleteSession({sessionId:'current'})}catch(e){if(e.code!==401)throw e}
   user=null;journal.connect(api,null);show()
  })
+ const backups=document.querySelector('details')
+ find('#leave').before(backups)
+ backups.hidden=false
+ dialog.addEventListener('close',()=>{backups.open=false})
  find('#leave').onclick=()=>dialog.close()
  dialog.onclose=()=>{input(verify).value='';input(person).value=user?.name||''}
- find('#syncNow').onclick=()=>journal.sync()
  find('#moveGuest').onclick=()=>journal.importGuest()
  window.retryAccount=()=>run(restore)
  show();run(restore)

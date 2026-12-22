@@ -29,8 +29,8 @@ const journal=(()=>{
   if(next)localStorage.setItem(active,next)
   else localStorage.removeItem(active)
   editor.close();uid=next;revision++
-  if(uid){rows=data;label('Локальная копия · Ожидание сети');draw()}
-  else{rows=[];notes=data;label('Гостевой режим · Без синхронизации');render()}
+  if(uid){rows=data;label('');draw()}
+  else{rows=[];notes=data;label('');render()}
  }
  function saveLocal(){
   if(!uid){localStorage.ritm1=JSON.stringify(notes);return}
@@ -46,7 +46,7 @@ const journal=(()=>{
   rows=merge(structuredClone(notes),removed,JSON.parse(localStorage.getItem(storage())||'[]'))
   revision++
   localStorage.setItem(storage(),JSON.stringify(rows))
-  label('Сохранено на устройстве · Ожидает отправки')
+  label('')
   queue()
  }
  async function pack(data){
@@ -68,8 +68,8 @@ const journal=(()=>{
  function queue(){clearTimeout(timer);timer=setTimeout(sync,550)}
  async function sync(){
   if(!uid||uid!==account||running||editor.open)return
-  if(!navigator.onLine)return label('Офлайн · Записи на устройстве')
-  label('Синхронизация…')
+  if(!navigator.onLine)return label('')
+
   const owner=uid,version=revision
   const stale=()=>owner!==uid||owner!==account||version!==revision||editor.open
   running=true
@@ -98,7 +98,7 @@ const journal=(()=>{
     const check=await api.get()
     if(check.$id!==owner||check.prefs.ritm_v1!==prefs.ritm_v1){queue();return}
    }
-   if(!stale())label('Синхронизировано · '+new Date().toLocaleTimeString('ru',{hour:'2-digit',minute:'2-digit'}))
+   if(!stale())label('')
   }catch(e){
    if(!stale())label(e.message==='limit'?'Облако заполнено · Сохрани копию записей':e.code===401||e.message==='session'?'Войди заново для синхронизации':'Нет синхронизации · Записи на устройстве')
   }finally{running=false;if(version!==revision)queue()}
@@ -128,13 +128,12 @@ const journal=(()=>{
  function paint(){
   const move=document.querySelector('#moveGuest')
   if(move)move.hidden=!uid||uid!==account||!localStorage.ritm1||localStorage.ritm1==='[]'
-  if(move)document.querySelector('#transfer').hidden=move.hidden
   const hint=document.querySelector('#syncHint')
   if(hint)hint.textContent=uid?status:'Без входа записи остаются только на устройстве. После входа их можно перенести в аккаунт Appwrite.'
  }
  try{switchTo(localStorage.getItem(active)||'')}catch{warning='Не удалось открыть локальную копию';render()}
  window.addEventListener('online',()=>account?sync():window.retryAccount?.())
- window.addEventListener('offline',()=>{if(uid)label('Офлайн · Записи на устройстве')})
+ window.addEventListener('offline',()=>{if(uid)label('')})
  window.addEventListener('storage',e=>{if(e.key===active&&e.newValue!==uid)location.reload()})
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
  editor.addEventListener('close',queue)
