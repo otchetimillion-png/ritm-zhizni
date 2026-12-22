@@ -1,0 +1,87 @@
+<!doctype html><html lang="ru"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#101114"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Ритм"><link rel="apple-touch-icon" href="./180.png"><link rel="manifest" href="./manifest.webmanifest"><title>Ритм — ежедневник</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:510px;background:#101114;color:#f6f5ef;font:16px/1.5 system-ui;overflow-wrap:anywhere}main{padding:25px 18px 10px}button,input,textarea{font:inherit;color:inherit;background:none;border:0;cursor:pointer}button{padding:9px}header,.row,nav{display:flex;align-items:center;justify-content:space-between;gap:7px}b{letter-spacing:3px}i,.on,header button{color:#d1f58d}i{font-style:normal}h1{font-size:34px;letter-spacing:-1.4px;margin:22px 0 0}small,aside,nav{color:#a1a4ac;font-size:14px}section{display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin:18px 0 24px;text-align:center}section button{padding:9px 0 4px;border-radius:15px}section small{display:block;font-size:12px;margin-bottom:4px}section button:after{content:'';display:block;width:4px;height:4px;border-radius:50%;margin:5px auto;background:transparent}section .dot:after{background:currentColor}.active,#plus{background:#cdf18b;color:#161912}.active small{color:inherit}article,dialog{background:#1d1f24;border:1px solid #2c2e33;border-radius:21px;padding:17px;margin:12px 0}h3{margin:0;font-size:19px}article button{text-align:left;padding:5px 0;flex:1;min-width:0}p{white-space:pre-wrap;color:#c1c3ca;margin:7px 0 12px}.task{display:flex;align-items:center;gap:11px;padding:6px 0;white-space:pre-wrap}.task input{appearance:none;flex:none;width:21px;height:21px;border:1.5px solid #898d96;border-radius:7px;margin:0}.task input:checked{background:#cdf18b;border:0}.task input:checked:after{content:'✓';display:block;text-align:center;color:#111;line-height:21px}.task input:checked+span{text-decoration:line-through;color:#91949c}nav{position:fixed;bottom:0;background:#17181bf7;width:min(510px,100%);padding:13px 15px calc(27px + env(safe-area-inset-bottom, 0px));border-top:1px solid #303138}#plus{font-size:29px;border-radius:50%;width:48px;height:48px;padding:0}dialog{margin:auto;color:inherit;width:min(94%,470px);max-height:90dvh}dialog::backdrop{background:#000a}textarea,dialog input{width:100%;padding:10px;background:#111216;border-radius:10px;margin:5px 0;cursor:text;color-scheme:dark}textarea{resize:vertical}#titleField{font-weight:bold;font-size:19px}.danger{color:#ef9999;font-size:14px}aside{margin:23px 0 6px}progress{width:100%;height:6px;accent-color:#cdf18b}#warning{color:orange}
+.compact .task{padding:0;gap:6px}.compact button{white-space:pre-wrap;overflow-wrap:anywhere;min-height:38px}.compact input{margin-right:5px}.compact input:checked+button{text-decoration:line-through;color:#91949c}.compact small{display:block;color:#a1a4ac;font-size:13px;text-decoration:none}.compact{padding:12px 17px}.compact .source{min-height:0;padding:0 0 7px 32px;width:100%}
+</style>
+<main id="app"></main><details style="padding:12px 20px;color:#a1a4ac;font-size:14px"><summary>Перенос записей</summary><p>Файл содержит личные записи. Храни его у себя.</p><button class=on id=exportData>Сохранить копию</button><button onclick="document.getElementById('backup').click()">Импортировать</button><input hidden type=file id=backup accept=".json,application/json"></details><div style="height:calc(120px + env(safe-area-inset-bottom))" id=spacer></div><nav><button onclick="go(0)">День</button><button onclick="go(1)">Календарь</button><button onclick="go(2)">Все дела</button><button id="plus" aria-label="Новая заметка" onclick="edit()">+</button></nav>
+<dialog id="editor"><form id="form"><header><button type=button onclick="editor.close()">Отмена</button><button>Готово</button></header><input type=date required id="ritmDateField"><textarea id=entry placeholder="Что нужно сделать?" rows=3 required></textarea><button type=button class=danger id="removeNote">Удалить запись</button></form></dialog>
+<script>
+const key=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(x=>String(x).padStart(2,'0')).join('-'), date=s=>new Date(s+'T12:00:00'), shift=(s,n)=>{let d=date(s);d.setDate(d.getDate()+n);return key(d)},fmt=(s,opt={day:'numeric',month:'long'})=>date(s).toLocaleDateString('ru',opt),esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+let today=key(new Date()),day=today,page=0,idx,warning='',notes=[]
+try{notes=JSON.parse(localStorage.ritm1||'null')||notes}catch{warning='Хранилище недоступно'}
+for(const n of notes){
+ if(!n.b.length)n.b.push({v:n.t})
+ for(const x of n.b)x.done ??= false
+}
+function save(){try{localStorage.ritm1=JSON.stringify(notes)}catch{warning='Изменения не сохранены'}render()}
+function go(p){page=p;render();scrollTo(0,0)}
+function move(n){if(page===1){let d=date(day);d.setDate(1);d.setMonth(d.getMonth()+n);day=key(d)}else day=shift(day,n*7);render()}
+function toggle(i,j){let b=notes[i].b[j];b.done=!b.done;b.at=b.done?today:null;save()}
+function render(){
+document.querySelectorAll('nav button').forEach((b,i)=>b.className=i===page?'on':'')
+let tasks=notes.flatMap(({d,b,t},i)=>b.map((x,j)=>({...x,i,j,t,d:x.done?(x.at||d):d<today?today:d}))).sort((a,b)=>a.d.localeCompare(b.d))
+function line(x,i,j){
+
+return '<div class="task">'+'<input type=checkbox aria-label="Выполнено" '+(x.done?'checked':'')+' onchange="toggle('+i+','+j+')"><button onclick="edit('+i+','+j+')">'+esc(x.v)+'</button></div>'
+}
+let group=a=>a.map(x=>'<article class="compact">'+line(x,x.i,x.j)+'</article>').join('')
+let html='<header><b><i><img src="./180.png" width=26 style="vertical-align:middle;border-radius:7px"></i> РИТМ</b><button onclick="day=today;go(0)">Сегодня</button></header><div id=warning>'+warning+'</div>'
+if(page===2){
+html+='<h1>Все дела</h1>'
+for(let done of [false,true]){let a=tasks.filter(x=>x.done===done);html+='<aside>'+(done?'Выполнено':'В работе')+' · '+a.length+'</aside>';for(let d of new Set(a.map(x=>x.d)))html+='<small>'+(d===today?'Сегодня':fmt(d,{dateStyle:'long'}))+'</small>'+group(a.filter(x=>x.d===d))}
+}else{
+let month=day.slice(0,7),first=page?month+'-01':day,start=shift(first,-((date(first).getDay()+6)%7))
+html+='<div class=row><h1>'+(page?fmt(day,{month:'long',year:'numeric'}).replace(/^./,x=>x.toUpperCase()):day===today?'Сегодня':fmt(day))+'</h1><div><button onclick="move(-1)">❮</button><button onclick="move(1)">❯</button></div></div><small>'+fmt(day,{dateStyle:'full'})+'</small><section>'
+for(let k=0;k<(page?42:7);k++){let s=shift(start,k);html+='<button style="opacity:'+(page&&!s.startsWith(month)?.4:1)+'" class="'+(s===day?'active ':'')+(notes.some(n=>n.d===s)||tasks.some(x=>x.d===s)?'dot':'')+'" onclick="day=shift(\''+start+'\','+k+');go(0)">'+(k<7?'<small>'+fmt(s,{weekday:'short'})+'</small>':'')+date(s).getDate()+'</button>'}
+html+='</section>'
+let a=tasks.filter(x=>x.d===day),count=a.filter(x=>x.done).length
+if(a.length)html+='<small>Выполнено '+count+' из '+a.length+'</small><progress value="'+count+'" max="'+a.length+'"></progress>'
+let extra=a.filter(x=>notes[x.i].d!==day)
+if(extra.length)html+='<aside>Из других дней</aside><article class="compact">'+extra.map(x=>line(x,x.i,x.j)+'<button class="source" onclick="edit('+x.i+','+x.j+')"><small>↗ '+fmt(notes[x.i].d)+'</small></button>').join('')+'</article>'
+let rows=notes.map(({t,b,d},i)=>d!==day?'':b.length?b.map((x,j)=>line(x,i,j)+(!x.done&&x.done!==undefined&&d<today?'<small>Перенесено на сегодня</small>':'')).join(''):line({v:t},i,0)).join('')
+html+='<aside>Заметки</aside><article class="compact">'+(rows||'<button class=on onclick="edit()">＋ Создать заметку</button>')+'</article>'
+}
+app.innerHTML=html}
+let part
+function edit(i,j){
+ idx=i;part=j
+ let n=notes[i],x=n?.b[j]
+ ritmDateField.value=n?.d??(page===2?today:day)
+ entry.value=x?.v??n?.t??''
+
+ removeNote.hidden=!n
+ editor.showModal();entry.focus()
+}
+function discardRow(){
+ let n=notes[idx]
+ n.b.splice(part,1)
+ if(!n.b.length)notes.splice(idx,1)
+}
+form.onsubmit=e=>{
+ e.preventDefault()
+ let v=entry.value.trim(),d=ritmDateField.value,n=notes[idx],old=n?.b[part]
+ if(!v)return entry.focus()
+ let x={...old,v,done:old?.done??false}
+ if(n&&n.d===d){
+  if(n.b.length)n.b[part]=x
+  else n.b.push(x)
+ }else{
+  if(n)discardRow()
+  notes.unshift({d,t:'',b:[x]})
+  if(page!==2){day=d;page=0}
+ }
+ editor.close();save()
+}
+removeNote.onclick=()=>{if(confirm('Удалить эту запись?')){discardRow();editor.close();save()}}
+function refresh(){let now=key(new Date());if(now!==today){if(day===today)day=now;today=now;render()}}
+setInterval(refresh,15000);document.addEventListener('visibilitychange',refresh);render()
+
+if('serviceWorker' in navigator){
+navigator.serviceWorker.register('./sw.js').then(()=>navigator.serviceWorker.ready).then(()=>{
+const status=document.createElement('small')
+status.textContent='Доступно офлайн'
+status.style='display:block;text-align:center;padding:18px 0'
+document.querySelector("#spacer").before(status)
+}).catch(()=>{document.querySelector('#warning').textContent='Офлайн-режим недоступен'})
+}
+</script><script src="./backup.js"></script></html>
