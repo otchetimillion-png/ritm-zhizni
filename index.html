@@ -6,7 +6,7 @@
 #profile button{width:100%;border-radius:14px;margin-top:8px}
 @media(max-width:370px){header b{font-size:12px;letter-spacing:.5px}header .row{gap:0}header button{padding:7px}}
 </style>
-<main id="app"></main><small style="display:block;text-align:center;padding:8px">Гостевой режим · Без синхронизации</small><details style="padding:12px 20px;color:#a1a4ac;font-size:14px"><summary>Перенос записей</summary><p>Файл содержит личные записи. Храни его у себя.</p><button class=on id=exportData>Сохранить копию</button><button onclick="document.getElementById('backup').click()">Импортировать</button><input hidden type=file id=backup accept=".json,application/json"></details><div style="height:calc(120px + env(safe-area-inset-bottom))" id=spacer></div><nav><button onclick="go(0)">День</button><button onclick="go(1)">Календарь</button><button onclick="go(2)">Все дела</button><button id="plus" aria-label="Новая заметка" onclick="edit()">+</button></nav>
+<main id="app"></main><small id="localStatus" style="display:block;text-align:center;padding:8px">Гостевой режим · Без синхронизации</small><details style="padding:12px 20px;color:#a1a4ac;font-size:14px"><summary>Перенос записей</summary><p>Файл содержит личные записи. Храни его у себя.</p><button class=on id=exportData>Сохранить копию</button><button onclick="document.getElementById('backup').click()">Импортировать</button><input hidden type=file id=backup accept=".json,application/json"></details><div style="height:calc(120px + env(safe-area-inset-bottom))" id=spacer></div><nav><button onclick="go(0)">День</button><button onclick="go(1)">Календарь</button><button onclick="go(2)">Все дела</button><button id="plus" aria-label="Новая заметка" onclick="edit()">+</button></nav>
 <dialog id="profile" aria-labelledby="guestHeading">
 <h3 id="guestHeading">Гостевой режим</h3>
 <p>Можно пользоваться без регистрации. Записи хранятся только на этом устройстве. Для синхронизации между устройствами понадобится вход в аккаунт.</p>
@@ -49,7 +49,7 @@ if(extra.length)html+='<aside>Из других дней</aside><article class="
 let rows=notes.map(({t,b,d},i)=>d!==day?'':b.length?b.map((x,j)=>line(x,i,j)+(!x.done&&x.done!==undefined&&d<today?'<small>Перенесено на сегодня</small>':'')).join(''):line({v:t},i,0)).join('')
 html+='<aside>Заметки</aside><article class="compact">'+(rows||'<button class=on onclick="edit()">＋ Создать заметку</button>')+'</article>'
 }
-app.innerHTML=html}
+app.innerHTML=html;window.paintAccount?.()}
 let part
 function edit(i,j){
  idx=i;part=j
@@ -92,4 +92,4 @@ status.style='display:block;text-align:center;padding:18px 0'
 document.querySelector("#spacer").before(status)
 }).catch(()=>{document.querySelector('#warning').textContent='Офлайн-режим недоступен'})
 }
-</script><script src="./backup.js"></script></html>
+</script><script src="./backup.js"></script><script src="./sdk.js"></script><script src="./account.js"></script></html>

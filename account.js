@@ -1,0 +1,80 @@
+(()=>{
+ const project='',endpoint=''
+ if(!project||!endpoint)return
+ const {Client,Account,ID}=RitmSDK
+ const api=new Account(new Client().setEndpoint(endpoint).setProject(project))
+ const dialog=document.querySelector('#profile')
+ let user=null,token='',busy=false,checked=false
+ dialog.innerHTML=`
+ <h3 id="guestHeading">Вход по почте</h3>
+ <p id="info"></p>
+ <form id="login">
+ <label>Электронная почта<input type="email" required autocomplete="email" maxlength="254"></label>
+ <button class="active">Получить код</button>
+ </form>
+ <form id="verify" hidden>
+ <label>Код из письма<input autocomplete="one-time-code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" required></label>
+ <button class="active">Войти</button>
+ <button type="button" class="on">Изменить почту или запросить новый код</button>
+ </form>
+ <form id="person" hidden>
+ <label>Имя<input required autocomplete="given-name" maxlength="80"></label>
+ <button class="active">Сохранить имя</button>
+ <button type="button" class="on">Выйти на этом устройстве</button>
+ </form>
+ <p role="status"></p>
+ <small>Записи остаются на устройстве и доступны даже после выхода. Синхронизация пока не подключена.</small>
+ <button id="leave"></button>`
+ const find=s=>dialog.querySelector(s)
+ const login=find('#login'),verify=find('#verify'),person=find('#person'),msg=find('[role=status]')
+ const input=f=>f.querySelector('input')
+ window.paintAccount=()=>{
+  document.querySelector('.guest').textContent=user?'Профиль':'Гость'
+  document.querySelector('#localStatus').textContent=user?'Только на этом устройстве · Без синхронизации':'Гостевой режим · Без синхронизации'
+ }
+ function show(){
+  login.hidden=!!user||!!token;verify.hidden=!token;person.hidden=!user
+  find('h3').textContent=user?'Профиль':token?'Проверь почту':'Вход по почте'
+  find('#info').textContent=user?user.email:token?'Введи 6 цифр из письма для '+input(login).value:'Appwrite отправит одноразовый код. При первом входе создаётся аккаунт. Можно продолжить без регистрации.'
+  input(person).value=user?.name||''
+  find('#leave').textContent=user?'Закрыть':'Продолжить без входа'
+  window.paintAccount()
+ }
+ async function run(action){
+  if(busy)return
+  busy=true;msg.textContent='Подключение…'
+  const controls=dialog.querySelectorAll('form button, input')
+  controls.forEach(el=>el.disabled=true)
+  try{msg.textContent=await action()||''}
+  catch(e){
+   msg.textContent=e.code===429?'Слишком много попыток. Попробуй позже.':token&&[400,401].includes(e.code)?'Проверь код или запроси новый.':'Не удалось подключиться. Проверь интернет и повтори попытку.'
+  }finally{busy=false;controls.forEach(el=>el.disabled=false)}
+ }
+ async function restore(){
+  try{user=await api.get()}catch(e){if(e.code!==401)throw e;user=null}
+  checked=true;token='';show()
+ }
+ login.onsubmit=e=>{e.preventDefault();run(async()=>{
+  if(!checked)await restore()
+  if(user)return
+  const result=await api.createEmailToken({email:input(login).value.trim(),userId:ID.unique()})
+  token=result.$id;input(verify).value='';show()
+ })}
+ verify.onsubmit=e=>{e.preventDefault();run(async()=>{
+  await api.createSession({tokenId:token,secret:input(verify).value})
+  checked=false;token='';login.reset();verify.reset();show();await restore()
+ })}
+ person.onsubmit=e=>{e.preventDefault();run(async()=>{
+  const name=input(person).value.trim()
+  if(!name)return 'Введи имя'
+  user=await api.updateName({name});show();return 'Имя сохранено'
+ })}
+ find('#verify [type=button]').onclick=()=>{token='';verify.reset();msg.textContent='';show()}
+ find('#person [type=button]').onclick=()=>run(async()=>{
+  try{await api.deleteSession({sessionId:'current'})}catch(e){if(e.code!==401)throw e}
+  user=null;show()
+ })
+ find('#leave').onclick=()=>dialog.close()
+ dialog.onclose=()=>{input(verify).value='';input(person).value=user?.name||''}
+ show();run(restore)
+})()
