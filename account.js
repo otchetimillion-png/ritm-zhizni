@@ -6,10 +6,10 @@
  const dialog=document.querySelector('#profile')
  let user=null,token='',busy=false,checked=false
  dialog.innerHTML=`
- <h3 id="guestHeading">Вход по почте</h3>
+ <h3 id="guestHeading" tabindex="-1" autofocus>Вход по почте</h3>
  <p id="info"></p>
- <form id="login">
- <label>Электронная почта<input type="email" required autocomplete="email" maxlength="254"></label>
+ <form id="login" autocomplete="off">
+ <label>Электронная почта<input type="email" required autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="254"></label>
  <button class="active">Получить код</button>
  </form>
  <form id="verify" hidden>
@@ -17,8 +17,8 @@
  <button class="active">Войти</button>
  <button type="button" class="on">Изменить почту или запросить новый код</button>
  </form>
- <form id="person" hidden>
- <label>Имя<input required autocomplete="given-name" maxlength="80"></label>
+ <form id="person" autocomplete="off" hidden>
+ <label>Имя<input required autocomplete="off" spellcheck="false" maxlength="80"></label>
  <button class="active">Сохранить имя</button>
  <button type="button" class="on">Выйти на этом устройстве</button>
  </form>
