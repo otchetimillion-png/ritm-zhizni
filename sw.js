@@ -1,4 +1,4 @@
-const name='ritm-3',assets=['./backup.js','./','./180.png','./192.png','./512.png','./manifest.webmanifest']
+const name='ritm-zhizni-4',assets=['./backup.js','./','./180.png','./192.png','./512.png','./manifest.webmanifest']
 self.oninstall=e=>e.waitUntil((async()=>{
  const c=await caches.open(name)
  await Promise.all(assets.map(async path=>{
