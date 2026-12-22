@@ -29,7 +29,10 @@
  const login=find('#login'),verify=find('#verify'),person=find('#person'),msg=find('[role=status]')
  const input=f=>f.querySelector('input')
  window.paintAccount=()=>{
-  document.querySelector('.guest').textContent=user?'Профиль':'Войти'
+  const button=document.querySelector('.guest')
+  const name=user?.name?.trim()
+  button.textContent=user?(name||'Профиль'):'Войти'
+  button.title=name||button.textContent
   journal.paint()
  }
  function show(){
