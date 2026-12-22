@@ -6,7 +6,7 @@
 #profile button{width:100%;border-radius:14px;margin-top:8px}
 @media(max-width:370px){header b{font-size:12px;letter-spacing:.5px}header .row{gap:0}header button{padding:7px}}
 </style>
-<main id="app"></main><small id="localStatus" style="display:block;text-align:center;padding:8px">Гостевой режим · Без синхронизации</small><details style="padding:12px 20px;color:#a1a4ac;font-size:14px"><summary>Перенос записей</summary><p>Файл содержит личные записи. Храни его у себя.</p><button class=on id=exportData>Сохранить копию</button><button onclick="document.getElementById('backup').click()">Импортировать</button><input hidden type=file id=backup accept=".json,application/json"></details><div style="height:calc(120px + env(safe-area-inset-bottom))" id=spacer></div><nav><button onclick="go(0)">День</button><button onclick="go(1)">Календарь</button><button onclick="go(2)">Все дела</button><button id="plus" aria-label="Новая заметка" onclick="edit()">+</button></nav>
+<main id="app"></main><button hidden id="transfer" class="on" style="width:100%" onclick="document.getElementById(&quot;profile&quot;).showModal()">Есть записи на устройстве · Перенести</button><small id="localStatus" style="display:block;text-align:center;padding:8px">Гостевой режим · Без синхронизации</small><details style="padding:12px 20px;color:#a1a4ac;font-size:14px"><summary>Перенос записей</summary><p>Файл содержит личные записи. Храни его у себя.</p><button class=on id=exportData>Сохранить копию</button><button onclick="document.getElementById('backup').click()">Импортировать</button><input hidden type=file id=backup accept=".json,application/json"></details><div style="height:calc(120px + env(safe-area-inset-bottom))" id=spacer></div><nav><button onclick="go(0)">День</button><button onclick="go(1)">Календарь</button><button onclick="go(2)">Все дела</button><button id="plus" aria-label="Новая заметка" onclick="edit()">+</button></nav>
 <dialog id="profile" aria-labelledby="guestHeading">
 <h3 id="guestHeading">Гостевой режим</h3>
 <p>Можно пользоваться без регистрации. Записи хранятся только на этом устройстве. Для синхронизации между устройствами понадобится вход в аккаунт.</p>
@@ -21,7 +21,7 @@ for(const n of notes){
  if(!n.b.length)n.b.push({v:n.t})
  for(const x of n.b)x.done ??= false
 }
-function save(){try{localStorage.ritm1=JSON.stringify(notes)}catch{warning='Изменения не сохранены'}render()}
+function save(){try{journal.saveLocal()}catch{warning='Изменения не сохранены'}render()}
 function go(p){page=p;render();scrollTo(0,0)}
 function move(n){if(page===1){let d=date(day);d.setDate(1);d.setMonth(d.getMonth()+n);day=key(d)}else day=shift(day,n*7);render()}
 function toggle(i,j){let b=notes[i].b[j];b.done=!b.done;b.at=b.done?today:null;save()}
@@ -92,4 +92,4 @@ status.style='display:block;text-align:center;padding:18px 0'
 document.querySelector("#spacer").before(status)
 }).catch(()=>{document.querySelector('#warning').textContent='Офлайн-режим недоступен'})
 }
-</script><script src="./backup.js"></script><script src="./sdk.js"></script><script src="./account.js"></script></html>
+</script><script src="./backup.js"></script><script src="./sdk.js"></script><script src="./sync.js"></script><script src="./account.js"></script></html>

@@ -23,16 +23,17 @@
  <button type="button" class="on">Выйти на этом устройстве</button>
  </form>
  <p role="status"></p>
- <small>Записи остаются на устройстве и доступны даже после выхода. Синхронизация пока не подключена.</small>
+ <small id="syncHint"></small><button class="on" id="moveGuest" hidden>Перенести записи с устройства</button><button id="syncNow" hidden>Синхронизировать сейчас</button>
  <button id="leave"></button>`
  const find=s=>dialog.querySelector(s)
  const login=find('#login'),verify=find('#verify'),person=find('#person'),msg=find('[role=status]')
  const input=f=>f.querySelector('input')
  window.paintAccount=()=>{
   document.querySelector('.guest').textContent=user?'Профиль':'Войти'
-  document.querySelector('#localStatus').textContent=user?'Только на этом устройстве · Без синхронизации':'Гостевой режим · Без синхронизации'
+  journal.paint()
  }
  function show(){
+  find('#syncNow').hidden=!user
   login.hidden=!!user||!!token;verify.hidden=!token;person.hidden=!user
   find('h3').textContent=user?'Профиль':token?'Проверь почту':'Вход по почте'
   find('#info').textContent=user?user.email:token?'Введи 6 цифр из письма для '+input(login).value:'Appwrite отправит одноразовый код. При первом запросе создаётся аккаунт. Имя и почта хранятся в Appwrite во Франкфурте. Можно продолжить без регистрации.'
@@ -52,7 +53,7 @@
  }
  async function restore(){
   try{user=await api.get()}catch(e){if(e.code!==401)throw e;user=null}
-  checked=true;token='';show()
+  checked=true;token='';journal.connect(api,user);show()
  }
  login.onsubmit=e=>{e.preventDefault();run(async()=>{
   if(!checked)await restore()
@@ -67,14 +68,17 @@
  person.onsubmit=e=>{e.preventDefault();run(async()=>{
   const name=input(person).value.trim()
   if(!name)return 'Введи имя'
-  user=await api.updateName({name});show();return 'Имя сохранено'
+  user=await api.updateName({name});show();dialog.close();return ''
  })}
  find('#verify [type=button]').onclick=()=>{token='';verify.reset();msg.textContent='';show()}
  find('#person [type=button]').onclick=()=>run(async()=>{
   try{await api.deleteSession({sessionId:'current'})}catch(e){if(e.code!==401)throw e}
-  user=null;show()
+  user=null;journal.connect(api,null);show()
  })
  find('#leave').onclick=()=>dialog.close()
  dialog.onclose=()=>{input(verify).value='';input(person).value=user?.name||''}
+ find('#syncNow').onclick=()=>journal.sync()
+ find('#moveGuest').onclick=()=>journal.importGuest()
+ window.retryAccount=()=>run(restore)
  show();run(restore)
 })()

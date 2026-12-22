@@ -35,7 +35,6 @@ backup.onchange=async()=>{
   if(!add.length)return alert('Новых записей нет')
   if(!confirm('Добавить записей: '+add.length+'? Текущие записи сохранятся.'))return
   const next=notes.concat(add)
-  localStorage.ritm1=JSON.stringify(next)
-  notes=next;render();alert('Записи добавлены')
+  notes=next;journal.saveLocal();render();alert('Записи добавлены')
  }catch{alert('Импорт не удался. Проверь файл и свободное место.')}
 }
