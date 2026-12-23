@@ -413,7 +413,7 @@ const journal=(()=>{
     if(JSON.stringify(merge(rows,remote,readLocal()))!==JSON.stringify(remote))throw Error('retry')
    }
    check()
-   const result=await journalTable.seed(api,owner,remote,secret,guard)
+   const result=await journalTable.seed(api,owner,remote,secret,guard,merge)
    const latest=await api.get()
    check()
    if(latest.$id!==owner||latest.prefs.ritm_v1!==s||latest.prefs.ritm_secure!==me.prefs.ritm_secure)throw Error('retry')

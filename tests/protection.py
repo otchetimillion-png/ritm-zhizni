@@ -181,9 +181,11 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
     config:{endpoint:'https://mock.invalid/v1',project:'demo'},
     async call(method,url,headers,body){
      if(method==='get'){
-      const id=url.pathname.split('/').pop()
-      if(!table.has(id))throw {code:404,type:'row_not_found'}
-      return structuredClone(table.get(id))
+      const queries=body.queries.map(q=>JSON.parse(q))
+      const size=queries.find(q=>q.method==='limit').values[0]
+      const cursor=queries.find(q=>q.method==='cursorAfter')?.values[0]||''
+      const ids=[...table.keys()].sort().filter(id=>id>cursor).slice(0,size)
+      return {rows:ids.map(id=>structuredClone(table.get(id)))}
      }
      if(method!=='post'||table.has(body.rowId))throw Error('overwrite')
      table.set(body.rowId,{$id:body.rowId,$permissions:body.permissions,...body.data})
@@ -199,11 +201,32 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
   assert len(rows)==2 and all(sorted(r['$permissions'])==sorted(f'{op}("user:demo")' for op in ('read','update','delete')) for r in rows)
   if secure:assert all(r['payload'].startswith('E1.') and 'Секрет' not in r['payload'] for r in rows)
   else:assert sum(bool(json.loads(r['payload'][3:]).get('deleted')) for r in rows)==1
+  a.evaluate('''()=>{const r=[...table.values()][0];window.saved=r.$permissions;r.$permissions=saved.map(x=>x.replace('demo','other'))}''')
+  assert a.evaluate(run)=='permissions'
+  a.evaluate('''()=>{[...table.values()][0].$permissions=saved}''')
   a.evaluate("""[...table.values()][0].$permissions.push('read("any")')""")
   assert a.evaluate(run)=='permissions'
   a.evaluate("""()=>{const r=[...table.values()][0];r.$permissions.pop();r.payload='J2.{}'}""")
   assert a.evaluate(run) in ('mismatch','key','format')
   assert baseline==s
   print('Table seed, resume, no duplicates, ACL and integrity guards OK',secure)
+  a.close()
+  # Use a full final page too, requiring a final empty response.
+  a=page({})
+  a.evaluate('''async secure=>{
+   const key=secure?vault.random():null
+   const records=Array.from({length:150},(_,i)=>({id:String(i),ts:200-i,created:200-i,d:today,t:'',b:[{v:'тест'.repeat(250),done:false}]}))
+   const rows=new Map()
+   const api={client:{config:{endpoint:'https://mock.invalid',project:'demo'},async call(method,url,h,b){
+    if(method==='post'){rows.set(b.rowId,{$id:b.rowId,$permissions:b.permissions,...b.data});return}
+    const q=b.queries.map(v=>JSON.parse(v)),after=q[2]?.values[0]||''
+    return {rows:[...rows.keys()].sort().filter(id=>id>after).slice(0,q[0].values[0]).map(id=>rows.get(id))}
+   }}}
+   const merge=(a,b)=>Array.from(new Map([...a,...b].map(n=>[n.id,n])).values())
+   const run=()=>journalTable.seed(api,'demo',records,key,()=>{},merge)
+   const result=await run()
+   if(result.verified!==150||rows.size!==150||(await run()).created!==0)throw Error('pagination')
+  }''',secure)
+  print('150 records over 64 KB, cursor pagination OK',secure)
   a.close()
  b.close();srv.shutdown()
