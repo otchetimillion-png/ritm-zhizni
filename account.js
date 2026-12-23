@@ -147,8 +147,8 @@
  <form id="schedule">
  <label class="row">На этом устройстве<input type="checkbox" aria-label="Уведомления на этом устройстве"></label>
  <small>В пустые дни уведомлений нет.</small>
- <label class="row">Утро<select aria-label="Утро">${choices}</select></label>
- <label class="row">Вечер<select aria-label="Вечер">${choices}</select></label>
+ <label class="row"><span></span><select>${choices}</select></label>
+ <label class="row"><span></span><select>${choices}</select></label>
  </form><p role="status"></p>`
  find('#leave').before(digest)
  const schedule=digest.querySelector('form'),[am,pm]=schedule.querySelectorAll('select')
@@ -159,13 +159,23 @@
  let device=localStorage.ritmDevice
  if(!device)localStorage.ritmDevice=device=crypto.randomUUID()
  const supported='PushManager' in window&&'Notification' in window&&'serviceWorker' in navigator
+ function updatePeriods(){
+  for(const [i,select] of [am,pm].entries()){
+   const hour=Number(select.value)
+   const period=hour<6?'Ночь':hour<10?'Утро':hour<17?'День':'Вечер'
+   select.previousElementSibling.textContent=period
+   select.setAttribute('aria-label',period+', уведомление '+(i+1))
+  }
+ }
  function displaySchedule(){
   digest.hidden=!user
   const cfg=user?.prefs.ritm_digest
   toggleDigest.checked=cfg?.device===device
   am.value=cfg?.am||'09'
   pm.value=cfg?.pm||'18'
+  updatePeriods()
   info.textContent=!supported?'На iPhone открой приложение с экрана «Домой» (iOS 16.4 или новее).':''
+  if(supported&&toggleDigest.checked&&am.value===pm.value)info.textContent='При совпадении времени придёт одна сводка.'
   lockSchedule()
  }
  function lockSchedule(){
@@ -174,7 +184,7 @@
  }
  async function configure(off,timeOnly=false){
   if(busy)return
-  if(!off&&am.value>=pm.value){displaySchedule();info.textContent='Утро должно быть раньше вечера.';return}
+  updatePeriods()
   busy=true
   lockSchedule()
   info.textContent='Сохраняю…'
@@ -200,7 +210,7 @@
    busy=false
    const message=info.textContent
    displaySchedule()
-   info.textContent=message
+   if(message)info.textContent=message
   }
  }
  async function unsubscribeLocal(){

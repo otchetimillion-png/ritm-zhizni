@@ -1,4 +1,4 @@
-const name='ritm-zhizni-26',assets=['./bell-192.png','./voice.js','./pencil-32.png','./sync.js','./account.js','./sdk.js','./backup.js','./','./pencil-180.png','./pencil-192.png','./pencil-512.png','./manifest.webmanifest']
+const name='ritm-zhizni-27',assets=['./bell-192.png','./voice.js','./pencil-32.png','./sync.js','./account.js','./sdk.js','./backup.js','./','./pencil-180.png','./pencil-192.png','./pencil-512.png','./manifest.webmanifest']
 self.oninstall=e=>e.waitUntil((async()=>{
  const c=await caches.open(name)
  await Promise.all(assets.map(async path=>{
@@ -17,7 +17,10 @@ self.onfetch=e=>{
  e.respondWith(fetch(e.request).catch(async()=>await (await caches.open(name)).match(path)||Response.error()))
 }
 self.addEventListener('push',event=>{
- const {body,tag}=event.data.json()
+ const {body:original,tag}=event.data.json()
+ const hour=new Date().getHours()
+ const greeting=hour<6?'':hour<10?'Доброе утро! ':hour<17?'Добрый день! ':'Добрый вечер! '
+ const body=original.replace(/^Доброе утро! /,greeting).replace(/^Итоги дня[.] /,hour>=17?'Итоги дня. ':greeting)
  event.waitUntil(self.registration.showNotification('Ритм жизни',{body,tag,icon:'./bell-192.png'}))
 })
 self.addEventListener('notificationclick',event=>{
