@@ -9,6 +9,7 @@ nav button{padding-inline:3px;white-space:nowrap;min-height:44px}
 #mic{color:#cdf18b;background:#2c3030;border-radius:50%;width:44px;display:grid;place-items:center}
 @media(max-width:365px){nav{gap:2px;padding-inline:7px;font-size:13px}}
 #speechHint{display:block;line-height:1.45}
+#schedule select{padding:9px;border:0;border-radius:10px;font:inherit;color:inherit;background:#111216;color-scheme:dark}#schedule label{margin-top:8px}#schedule small{display:block}
 </style>
 <main id="app"></main><small id="localStatus" role="alert" style="color:orange"></small><details hidden style="padding:12px 20px;color:#a1a4ac;font-size:14px"><summary>Резервная копия</summary><p>Файл содержит личные записи. Храни его у себя.</p><button class=on id=exportData>Сохранить копию</button><button onclick="document.getElementById('backup').click()">Импортировать</button><input hidden type=file id=backup accept=".json,application/json"></details><div style="height:calc(120px + env(safe-area-inset-bottom))" id=spacer></div><nav><button onclick="go(0)">День</button><button onclick="go(1)">Календарь</button><button onclick="go(2)">Все дела</button><button id="mic" aria-label="Создать голосом"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button><button id="plus" aria-label="Новая заметка" onclick="edit()">+</button></nav>
 <dialog id="profile" aria-labelledby="guestHeading">
@@ -91,6 +92,7 @@ function refresh(){let now=key(new Date());if(now!==today){if(day===today)day=no
 setInterval(refresh,15000);document.addEventListener('visibilitychange',refresh);render()
 
 if('serviceWorker' in navigator){
+navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='ritm-today'&&!editor.open){refresh();day=today;go(0)}})
 navigator.serviceWorker.register('./sw.js').catch(()=>{document.querySelector('#warning').textContent='Офлайн-режим недоступен'})
 }
 </script><script src="./voice.js"></script><script src="./backup.js"></script><script src="./sdk.js"></script><script src="./sync.js"></script><script src="./account.js"></script></html>

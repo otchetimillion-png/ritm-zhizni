@@ -1,4 +1,4 @@
-const name='ritm-zhizni-19',assets=['./voice.js','./pencil-32.png','./sync.js','./account.js','./sdk.js','./backup.js','./','./pencil-180.png','./pencil-192.png','./pencil-512.png','./manifest.webmanifest']
+const name='ritm-zhizni-20',assets=['./voice.js','./pencil-32.png','./sync.js','./account.js','./sdk.js','./backup.js','./','./pencil-180.png','./pencil-192.png','./pencil-512.png','./manifest.webmanifest']
 self.oninstall=e=>e.waitUntil((async()=>{
  const c=await caches.open(name)
  await Promise.all(assets.map(async path=>{
@@ -16,3 +16,16 @@ self.onfetch=e=>{
  if(!path||url.search)return
  e.respondWith(fetch(e.request).catch(async()=>await (await caches.open(name)).match(path)||Response.error()))
 }
+self.addEventListener('push',event=>{
+ const {body,tag}=event.data.json()
+ event.waitUntil(self.registration.showNotification('Ритм жизни',{body,tag,icon:'./pencil-192.png'}))
+})
+self.addEventListener('notificationclick',event=>{
+ event.notification.close()
+ event.waitUntil((async()=>{
+  const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true})
+  const app=windows.find(w=>w.url.startsWith(self.registration.scope))
+  if(app){app.postMessage('ritm-today');return app.focus()}
+  return self.clients.openWindow(self.registration.scope)
+ })())
+})

@@ -138,5 +138,21 @@ const journal=(()=>{
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
  editor.addEventListener('close',queue)
  setInterval(()=>{if(!document.hidden)sync()},30000)
- return {saveLocal,connect,sync,paint,importGuest}
+ async function setDigest(cfg){
+  for(let i=0;running&&i<100;i++)await new Promise(r=>setTimeout(r,100))
+  if(running||!uid||account!==uid)throw Error("busy")
+  running=true
+  try{
+   const me=await api.get()
+   if(me.$id!==uid)throw Error("session")
+   const prefs={...me.prefs}
+   if(cfg)prefs.ritm_digest=cfg
+   else delete prefs.ritm_digest
+   if(new Blob([JSON.stringify(prefs)]).size>64000)throw Error("limit")
+   const latest=await api.get()
+   if(latest.$id!==uid||JSON.stringify(latest.prefs)!==JSON.stringify(me.prefs))throw Error("retry")
+   return await api.updatePrefs({prefs})
+  }finally{running=false;queue()}
+ }
+ return {setDigest,saveLocal,connect,sync,paint,importGuest}
 })()

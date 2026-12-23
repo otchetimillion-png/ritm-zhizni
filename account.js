@@ -64,6 +64,7 @@
   journal.paint()
  }
  function show(){
+  displaySchedule()
   login.hidden=!!user||!!token;verify.hidden=!token;person.hidden=!user
   find('h3').textContent=user?'Профиль':token?'Проверь почту':'Вход по почте'
   find('#info').textContent=user?user.email:token?'Введи 6 цифр из письма для '+input(login).value:'Appwrite отправит одноразовый код. При первом запросе создаётся аккаунт. Имя и почта хранятся в Appwrite во Франкфурте. Можно продолжить без регистрации.'
@@ -74,7 +75,7 @@
  async function run(action){
   if(busy)return
   busy=true;msg.textContent='Подключение…'
-  const controls=dialog.querySelectorAll('form button, input')
+  const controls=dialog.querySelectorAll('form button, input, select')
   controls.forEach(el=>el.disabled=true)
   dialog.querySelectorAll('[role=textbox]').forEach(el=>el.inert=true)
   try{msg.textContent=await action()||''}
@@ -103,10 +104,78 @@
  })}
  find('#verify [type=button]').onclick=()=>{token='';verify.reset();msg.textContent='';show()}
  find('#person [type=button]').onclick=()=>run(async()=>{
+  if(supported)await unsubscribeLocal()
   try{await api.deleteSession({sessionId:'current'})}catch(e){if(e.code!==401)throw e}
   user=null;journal.connect(api,null);show()
  })
  const backups=document.querySelector('details')
+ const digest=document.createElement('details')
+ digest.hidden=true
+ const hours=Array.from({length:24},(_,i)=>String(i).padStart(2,'0'))
+ const choices=hours.map((h,i)=>`<option value="${h}">${h}:00–${hours[(i+1)%24]}:00</option>`).join('')
+ digest.innerHTML=`<summary>Уведомления</summary>
+ <small>Сводки по синхронизированным делам. В пустые дни уведомлений нет. При включении на этом устройстве доставка на другое отключится.</small>
+ <form id="schedule">
+ <label class="row">Утро<select aria-label="Утро">${choices}</select></label>
+ <label class="row">Вечер<select aria-label="Вечер">${choices}</select></label>
+ <small></small>
+ <button class="active">Включить на этом устройстве</button>
+ <button type="button" class="on" hidden>Отключить сводки</button>
+ </form><p role="status"></p>`
+ find('#leave').before(digest)
+ const schedule=digest.querySelector('form'),[am,pm]=schedule.querySelectorAll('select')
+ const [enable,disable]=schedule.querySelectorAll('button')
+ const info=digest.querySelector('p')
+ const zone=Intl.DateTimeFormat().resolvedOptions().timeZone
+ const pub='BBT9C28AZpOKaXoaqvXdVvd7dv5T4Rdtwf6bsQEncWhRyLnnuGSqLhADTi58CmF9yHPSg1C2rMg2kIXkFowjAp8'
+ let device=localStorage.ritmDevice
+ if(!device)localStorage.ritmDevice=device=crypto.randomUUID()
+ const supported='PushManager' in window&&'Notification' in window&&'serviceWorker' in navigator
+ function displaySchedule(){
+  digest.hidden=!user
+  const cfg=user?.prefs.ritm_digest
+  disable.hidden=!cfg
+  am.value=cfg?.am||'09'
+  pm.value=cfg?.pm||'18'
+  enable.hidden=!supported
+  enable.textContent=cfg?.device===device?'Сохранить время':'Включить на этом устройстве'
+  schedule.querySelector('small').textContent='Часовой пояс при сохранении — '+zone
+  info.textContent=!supported?'На iPhone открой приложение с экрана «Домой» (iOS 16.4 или новее).':cfg?'Сводки включены '+(cfg.device===device?'здесь':'на другом устройстве')+' · '+cfg.zone:''
+ }
+ async function configure(off){
+  if(busy)return
+  if(!off&&(!am.value||am.value>=pm.value)){info.textContent='Утро должно быть раньше вечера.';return}
+  busy=true
+  enable.disabled=disable.disabled=true
+  info.textContent='Сохраняю…'
+  try{
+   let sub
+   if(!off){
+    if(await Notification.requestPermission()!=='granted'){info.textContent='Разреши уведомления в настройках устройства.';return}
+    const reg=await navigator.serviceWorker.ready
+    sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(atob(pub.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))})
+   }
+   const cfg=off?null:{device,am:am.value,pm:pm.value,zone,sub:sub.toJSON()}
+   user=await journal.setDigest(cfg)
+   displaySchedule()
+   if(off){
+    info.textContent='Сводки отключены.'
+    if(supported)await unsubscribeLocal()
+   }else{
+    const reg=await navigator.serviceWorker.ready
+    await reg.showNotification('Ритм жизни',{body:'Сводки включены на '+am.selectedOptions[0].text+' и '+pm.selectedOptions[0].text+'.',tag:'ritm-test'})
+   }
+  }catch{info.textContent='Не удалось завершить настройку. Проверь интернет, разрешения и повтори.'}
+  finally{busy=false;enable.disabled=disable.disabled=false}
+ }
+ async function unsubscribeLocal(){
+  const reg=await navigator.serviceWorker.getRegistration()
+  const sub=await reg?.pushManager?.getSubscription()
+  if(sub)await sub.unsubscribe()
+ }
+ schedule.onsubmit=e=>{e.preventDefault();configure(false)}
+ disable.onclick=()=>configure(true)
+ dialog.addEventListener('close',()=>{digest.open=false})
  find('#leave').before(backups)
  backups.hidden=false
  dialog.addEventListener('close',()=>{backups.open=false})
