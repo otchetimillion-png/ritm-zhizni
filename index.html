@@ -5,14 +5,18 @@
 main header b,main header .row button:first-child{flex:none;white-space:nowrap}main header .row{min-width:0}.guest{min-width:0;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;font-size:14px;border:1px solid #474b52;border-radius:20px;padding:7px 12px;color:#e3e5e9}
 #profile button{width:100%;border-radius:14px;margin-top:8px}
 @media(max-width:370px){header b{font-size:12px;letter-spacing:.5px}header .row{gap:0}header button{padding:7px}}
+nav button{padding-inline:3px;white-space:nowrap;min-height:44px}
+#mic{color:#cdf18b;background:#2c3030;border-radius:50%;width:44px;display:grid;place-items:center}
+@media(max-width:365px){nav{gap:2px;padding-inline:7px;font-size:13px}}
+#speechHint{display:block;line-height:1.45}
 </style>
-<main id="app"></main><small id="localStatus" role="alert" style="color:orange"></small><details hidden style="padding:12px 20px;color:#a1a4ac;font-size:14px"><summary>Резервная копия</summary><p>Файл содержит личные записи. Храни его у себя.</p><button class=on id=exportData>Сохранить копию</button><button onclick="document.getElementById('backup').click()">Импортировать</button><input hidden type=file id=backup accept=".json,application/json"></details><div style="height:calc(120px + env(safe-area-inset-bottom))" id=spacer></div><nav><button onclick="go(0)">День</button><button onclick="go(1)">Календарь</button><button onclick="go(2)">Все дела</button><button id="plus" aria-label="Новая заметка" onclick="edit()">+</button></nav>
+<main id="app"></main><small id="localStatus" role="alert" style="color:orange"></small><details hidden style="padding:12px 20px;color:#a1a4ac;font-size:14px"><summary>Резервная копия</summary><p>Файл содержит личные записи. Храни его у себя.</p><button class=on id=exportData>Сохранить копию</button><button onclick="document.getElementById('backup').click()">Импортировать</button><input hidden type=file id=backup accept=".json,application/json"></details><div style="height:calc(120px + env(safe-area-inset-bottom))" id=spacer></div><nav><button onclick="go(0)">День</button><button onclick="go(1)">Календарь</button><button onclick="go(2)">Все дела</button><button id="mic" aria-label="Создать голосом"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button><button id="plus" aria-label="Новая заметка" onclick="edit()">+</button></nav>
 <dialog id="profile" aria-labelledby="guestHeading">
 <h3 id="guestHeading">Гостевой режим</h3>
 <p>Можно пользоваться без регистрации. Записи хранятся только на этом устройстве. Для синхронизации между устройствами понадобится вход в аккаунт.</p>
 <small>Вход пока недоступен. Перед удалением приложения сохрани копию записей.</small>
 <form method="dialog"><button class="active">Продолжить без входа</button><button class="on" onclick="document.querySelector('details').hidden=false;document.querySelector('details').open=true;document.querySelector('details').scrollIntoView()">Перенос записей</button></form>
-</dialog><dialog id="editor"><form id="form"><header><button type=button onclick="editor.close()">Отмена</button><button>Готово</button></header><input type=date required id="ritmDateField"><textarea id=entry placeholder="Что нужно сделать?" rows=3 required></textarea><button type=button class=danger id="removeNote">Удалить запись</button></form></dialog>
+</dialog><dialog id="editor"><form id="form"><header><button type=button onclick="editor.close()">Отмена</button><button>Готово</button></header><div id="speechPanel" hidden><small id="speechHint" role="status"></small><button type="button" class="on" id="parseSpeech">Определить дату из текста</button></div><input type=date required id="ritmDateField"><textarea id=entry placeholder="Что нужно сделать?" rows=3 required></textarea><button type=button class=danger id="removeNote">Удалить запись</button></form></dialog>
 <script>
 const key=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(x=>String(x).padStart(2,'0')).join('-'), date=s=>new Date(s+'T12:00:00'), shift=(s,n)=>{let d=date(s);d.setDate(d.getDate()+n);return key(d)},fmt=(s,opt={day:'numeric',month:'long'})=>date(s).toLocaleDateString('ru',opt),esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 let today=key(new Date()),day=today,page=0,idx,warning='',notes=[]
@@ -89,4 +93,4 @@ setInterval(refresh,15000);document.addEventListener('visibilitychange',refresh)
 if('serviceWorker' in navigator){
 navigator.serviceWorker.register('./sw.js').catch(()=>{document.querySelector('#warning').textContent='Офлайн-режим недоступен'})
 }
-</script><script src="./backup.js"></script><script src="./sdk.js"></script><script src="./sync.js"></script><script src="./account.js"></script></html>
+</script><script src="./voice.js"></script><script src="./backup.js"></script><script src="./sdk.js"></script><script src="./sync.js"></script><script src="./account.js"></script></html>
