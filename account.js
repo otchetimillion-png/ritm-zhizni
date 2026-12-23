@@ -18,9 +18,14 @@
  <button type="button" class="on">Изменить почту или запросить новый код</button>
  </form>
  <form id="person" autocomplete="off" hidden>
+ <button id="editName" type="button" aria-label="Изменить имя"><span></span>
+ <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#cdf18b" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 16 16.5 3.5a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></svg></button>
+ <div id="nameFields" hidden>
  <label>Имя<input required autocomplete="off" spellcheck="false" maxlength="80"></label>
- <button class="active">Сохранить имя</button>
- <button type="button" class="on">Выйти на этом устройстве</button>
+ <button id="saveName" class="active" hidden>Сохранить имя</button>
+ <button type="button" id="cancelName">Отмена</button>
+ </div>
+ <button type="button" id="logout" class="on">Выйти на этом устройстве</button>
  </form>
  <p role="status"></p>
  <small id="syncHint"></small>
@@ -56,6 +61,26 @@
    original.replaceWith(box)
   }
  }
+ const editName=find('#editName'), fields=find('#nameFields'), saveName=find('#saveName')
+ function resetName(){
+  const name=user?.name?.trim()||''
+  editName.querySelector('span').textContent=name||'Указать имя'
+  editName.setAttribute('aria-label',name?'Изменить имя, '+name:'Указать имя')
+  editName.hidden=false
+  fields.hidden=true
+  input(person).value=name
+  saveName.hidden=true
+ }
+ editName.onclick=()=>{
+  editName.hidden=true
+  fields.hidden=false
+  input(person).focus()
+ }
+ find('#cancelName').onclick=()=>{resetName();msg.textContent='';editName.focus()}
+ input(person).addEventListener('input',()=>{
+  const name=input(person).value.trim()
+  saveName.hidden=!name||name===user?.name?.trim()
+ })
  window.paintAccount=()=>{
   const button=document.querySelector('.guest')
   const name=user?.name?.trim()
@@ -68,7 +93,7 @@
   login.hidden=!!user||!!token;verify.hidden=!token;person.hidden=!user
   find('h3').textContent=user?'Профиль':token?'Проверь почту':'Вход по почте'
   find('#info').textContent=user?user.email:token?'Введи 6 цифр из письма для '+input(login).value:'Appwrite отправит одноразовый код. При первом запросе создаётся аккаунт. Имя и почта хранятся в Appwrite во Франкфурте. Можно продолжить без регистрации.'
-  input(person).value=user?.name||''
+  resetName()
   find('#leave').textContent=user?'Закрыть':'Продолжить без входа'
   window.paintAccount()
  }
@@ -97,13 +122,13 @@
   await api.createSession({tokenId:token,secret:input(verify).value})
   checked=false;token='';login.reset();verify.reset();show();await restore()
  })}
- person.onsubmit=e=>{e.preventDefault();run(async()=>{
+ person.onsubmit=e=>{e.preventDefault();if(fields.hidden||saveName.hidden)return;run(async()=>{
   const name=input(person).value.trim()
   if(!name)return 'Введи имя'
   user=await api.updateName({name});show();dialog.close();return ''
  })}
  find('#verify [type=button]').onclick=()=>{token='';verify.reset();msg.textContent='';show()}
- find('#person [type=button]').onclick=()=>run(async()=>{
+ find('#logout').onclick=()=>run(async()=>{
   if(supported)await unsubscribeLocal()
   try{await api.deleteSession({sessionId:'current'})}catch(e){if(e.code!==401)throw e}
   user=null;journal.connect(api,null);show()
@@ -186,7 +211,7 @@
  am.onchange=pm.onchange=()=>configure(false,true)
  dialog.addEventListener('close',()=>{digest.open=false})
  find('#leave').onclick=()=>dialog.close()
- dialog.onclose=()=>{input(verify).value='';input(person).value=user?.name||''}
+ dialog.onclose=()=>{input(verify).value='';resetName()}
  window.retryAccount=()=>run(restore)
  show();run(restore)
 })()
