@@ -8,7 +8,7 @@
  dialog.innerHTML=`
  <h3 id="guestHeading" tabindex="-1" autofocus>Вход по почте</h3>
  <button id="editName" type="button" aria-label="Изменить имя"><span></span>
- <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#cdf18b" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 16 16.5 3.5a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></svg></button>
+ <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 16 16.5 3.5a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></svg></button>
  <p id="info"></p>
  <form id="login" autocomplete="off">
  <label>Электронная почта<input type="email" required autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="254"></label>
@@ -43,7 +43,7 @@
    box.setAttribute('aria-label',original.parentElement.textContent.trim())
    box.setAttribute('aria-required','true')
    box.spellcheck=false
-   box.style.cssText='display:block;white-space:pre;overflow:auto;scrollbar-width:none;padding:10px;background:#111216;border-radius:10px;margin:5px 0;cursor:text;min-height:44px'
+   box.style.cssText='display:block;white-space:pre;overflow:auto;scrollbar-width:none;padding:10px;background:var(--field);border-radius:10px;margin:5px 0;cursor:text;min-height:44px'
    Object.defineProperty(box,'value',{get:()=>box.textContent.replace(/[\r\n]+/g,' ').trim(),set:v=>{box.textContent=v}})
    box.onkeydown=e=>{
     if(e.key==='Enter'&&!e.isComposing){e.preventDefault();form.requestSubmit()}
@@ -89,6 +89,7 @@
   button.textContent=user?(name||'Профиль'):'Войти'
   button.title=name||button.textContent
   journal.paint()
+  updateProfile()
  }
  function show(){
   displaySchedule()
@@ -102,7 +103,7 @@
  async function run(action){
   if(busy)return
   busy=true;msg.textContent='Подключение…'
-  const controls=dialog.querySelectorAll('form button, input, select')
+  const controls=dialog.querySelectorAll('form button, input, select, #logout')
   controls.forEach(el=>el.disabled=true)
   dialog.querySelectorAll('[role=textbox]').forEach(el=>el.inert=true)
   try{msg.textContent=await action()||''}
@@ -141,7 +142,7 @@
  const choices=hours.map((h,i)=>`<option value="${h}">${h}:00–${hours[(i+1)%24]}:00</option>`).join('')
  digest.id='digest'
  digest.innerHTML=`<summary><svg aria-hidden="true" viewBox="0 0 32 32" width="32" height="32">
- <rect width="32" height="32" rx="10" fill="#cdf18b"/>
+ <rect width="32" height="32" rx="10" fill="var(--accent)"/>
  <path fill="#17191d" d="M16 5a1.5 1.5 0 0 1 1.5 1.5V7a7 7 0 0 1 5.5 7c0 3 1 4.1 2.2 6a1.4 1.4 0 0 1-1.2 2H8a1.4 1.4 0 0 1-1.2-2C8 18.1 9 17 9 14a7 7 0 0 1 5.5-7v-.5A1.5 1.5 0 0 1 16 5M13 24a3 3 0 0 0 6 0Z"/></svg>
  Уведомления</summary>
  <form id="schedule">
@@ -221,7 +222,99 @@
  schedule.onsubmit=e=>e.preventDefault()
  toggleDigest.onchange=()=>configure(!toggleDigest.checked)
  am.onchange=pm.onchange=()=>configure(false,true)
- dialog.addEventListener('close',()=>{digest.open=false})
+ const menu=document.createElement('div')
+ menu.id='personal'
+ const icon=path=>`<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="var(--accent)"/><path d="${path}" fill="none" stroke="#17191d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
+ const colors=[['Салатовый','#cdf18b','#406409'],['Голубой','#93d6ff','#085e94'],['Сиреневый','#c8afff','#6736a7'],['Оранжевый','#ffb46e','#963d00']]
+ menu.innerHTML=`
+ <details id="rhythm"><summary>${icon('M8 23v-6m5 6V9m6 14V14m5 9V7')}Мой ритм</summary>
+ <div id="stats"></div></details>
+ <details id="look"><summary>${icon('M16 6a10 10 0 1 0 0 20c4 0-2-6 4-6 9 0 7-14-4-14ZM10 16h.6M13 11.5h.6M19 11.5h.6M22 16h.6')}Оформление</summary>
+ <label class="row">Тема<select id="theme"><option value="dark">Тёмная</option><option value="light">Светлая</option></select></label>
+ <div class="row">Акцент<div id="swatches">${colors.map(([title,c],i)=>`<button type="button" aria-label="${title}" style="--swatch:${c}"></button>`).join('')}</div></div>
+ <label class="row">Текст<select id="fontSize"><option value="15">Мелкий</option><option value="16">Обычный</option><option value="18">Крупный</option></select></label>
+ </details>
+ <button id="shareApp" type="button">${icon('M16 19V5m-5 5 5-5 5 5M11 15H8v10h16V15h-3')}Поделиться приложением</button>
+ <small id="shareResult" role="status"></small>
+ <details id="about"><summary>${icon('M25 16a9 9 0 1 1-18 0 9 9 0 1 1 18 0M16 15v6m0-10v.4')}О приложении</summary>
+ <div class="inset"><strong>Ритм жизни · Версия 28</strong><small id="joined"></small>
+ <p>28 · Статистика, оформление и ссылка для друзей.</p>
+ <p>27 · Подписи уведомлений зависят от времени суток.</p>
+ <p>26 · Выровняли плюс на кнопке добавления.</p></div></details>`
+ find('#leave').before(menu)
+ find('#rhythm').after(digest)
+ menu.append(find('#logout'))
+ function updateProfile(){
+  menu.hidden=!user
+  const created=user?.registration||user?.$createdAt
+  find('#joined').textContent=created?'Дата регистрации — '+new Date(created).toLocaleDateString('ru-RU'):''
+  if(find('#rhythm').open)updateStats()
+ }
+ function updateStats(){
+  const now=key(new Date())
+  const days=Array.from({length:7},(_,i)=>shift(now,i-6))
+  const counts=days.map(()=>0)
+  let month=0,total=0
+  for(const n of notes)for(const task of n.b){
+   if(!task.done)continue
+   const d=task.at||n.d
+   total++
+   if(d.slice(0,7)===now.slice(0,7))month++
+   const i=days.indexOf(d)
+   if(i>=0)counts[i]++
+  }
+  const max=Math.max(1,...counts)
+  find('#stats').innerHTML=`<small>Выполнено дел</small><div class="totals">
+  <div>${counts.reduce((a,b)=>a+b,0)}<small>За 7 дней</small></div>
+  <div>${month}<small>В этом месяце</small></div>
+  <div>${total}<small>Всего</small></div></div>
+  <div class="bars">${counts.map((n,i)=>`<div>${n}<div style="height:${Math.max(3,56*n/max)}px;opacity:${n?1:.18}"></div>${fmt(days[i],{weekday:'short'})}</div>`).join('')}</div>`
+ }
+ const theme=find('#theme'),size=find('#fontSize'),swatches=[...menu.querySelectorAll('#swatches button')]
+ let color=0
+ try{
+  const prefs=JSON.parse(localStorage.ritmLook||'{}')
+  if(prefs.theme==='light')theme.value='light'
+  if(['15','16','18'].includes(prefs.size))size.value=prefs.size
+  if(Number.isInteger(prefs.color)&&colors[prefs.color])color=prefs.color
+ }catch{}
+ function applyLook(){
+  const root=document.documentElement,light=theme.value==='light'
+  root.classList.toggle('light',light)
+  root.style.setProperty('--accent',colors[color][1])
+  root.style.setProperty('--ink',colors[color][light?2:1])
+  root.style.setProperty('--size',size.value+'px')
+  document.querySelector('meta[name="theme-color"]').content=light?'#f4f5f7':'#101114'
+  swatches.forEach((b,i)=>b.setAttribute('aria-pressed',String(color===i)))
+  try{localStorage.ritmLook=JSON.stringify({color,size:size.value,theme:theme.value})}catch{}
+ }
+ theme.onchange=size.onchange=applyLook
+ swatches.forEach((b,i)=>b.onclick=()=>{color=i;applyLook()})
+ applyLook()
+ const shareResult=find('#shareResult')
+ find('#shareApp').onclick=async()=>{
+  const url='https://otchetimillion-png.github.io/ritm-zhizni/'
+  shareResult.textContent=''
+  if(navigator.share){
+   try{await navigator.share({title:'Ритм жизни',url});return}
+   catch(e){if(e.name==='AbortError')return}
+  }
+  try{await navigator.clipboard.writeText(url);shareResult.textContent='Ссылка скопирована'}
+  catch{shareResult.textContent=url}
+ }
+ for(const item of menu.querySelectorAll('details')){
+  item.ontoggle=()=>{
+   if(!item.open)return
+   for(const other of menu.querySelectorAll('details'))if(other!==item)other.open=false
+   if(item.id==='rhythm')updateStats()
+  }
+ }
+ dialog.addEventListener('close',()=>{
+  menu.querySelectorAll('details').forEach(item=>item.open=false)
+  shareResult.textContent=''
+  dialog.scrollTop=0
+ })
+
  find('#leave').onclick=()=>dialog.close()
  dialog.onclose=()=>{input(verify).value='';resetName()}
  window.retryAccount=()=>run(restore)
