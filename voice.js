@@ -3,7 +3,8 @@
  const week=['воскресенье','понедельник','вторник','сред[ау]','четверг','пятниц[ау]','суббот[ау]']
  function parse(text){
   const base=key(new Date())
-  let value=text.trim().replace(/^(?:запиши|добавь|создай|поставь)(?: мне)?(?: задачу| напоминание)?[ ,:]+/iu,'')
+  let value=text.trim().replace(/\s+/gu,' ')
+   .replace(new RegExp('([0-9]{1,2})(?:-?(?:ое|е|го))?(?:[ ,]+там)?[ ,]+(?=(?:'+months.join('|')+'))','iu'),'$1 ')
   const days='перв втор треть четвёрт пят шест седьм восьм девят десят одиннадцат двенадцат тринадцат четырнадцат пятнадцат шестнадцат семнадцат восемнадцат девятнадцат двадцат'.split(' ')
   days.push(...days.slice(0,9).map(x=>'двадцать '+x),'тридцат','тридцать перв')
   const ordinal=new RegExp('(?<![а-яё])('+days.join('|')+')(?:ое|ого|е|его)(?= +(?:'+months.join('|')+'))','iu')
@@ -26,7 +27,18 @@
    if(dt.getMonth()!==month||dt.getDate()!==n||dt.getFullYear()!==year)return null
    d=key(dt)
   }
-  return {d,v:value.replace(m[0],' ').replace(/^[\s,:.\-–—]+|[\s,:.\-–—]+$/gu,'').replace(/ +/g,' ')}
+  // Remove filler only beside the date or in the introductory request.
+  const before=value.slice(0,m.index).replace(/(?:^|[ ,]+)(?:там|ну|пожалуйста|грубо говоря)[ ,]*$/iu,'')
+  const after=value.slice(m.index+m[0].length).replace(/^[ ,]*(?:ну|пожалуйста|грубо говоря)(?:[ ,]+|[.]*$)/iu,'')
+  let v=(before+' '+after).replace(/^[\s,:.\-–—]+|[\s,:.\-–—]+$/gu,'').replace(/ +/g,' ')
+  const lead=/^(?:(?:ну|давай|пожалуйста|можешь)[ ,]+)*(?:запиши(?:те)?|записать|запланируй|добавь|создай|поставь|напомни|внеси)[ ,:]+/iu
+  if(lead.test(v)){
+   const appointment=/^(?:меня|пожалуйста[ ,]+меня)[ ,]+/iu.test(v.replace(lead,''))
+   v=v.replace(lead,'').replace(/^(?:(?:пожалуйста|ну|там|мне|меня|задачу|напоминание|в календарь)[ ,:]+)+/iu,'')
+    .replace(/[, ]+пожалуйста$/iu,'')
+   if(appointment||/^на (?:массаж|при[её]м|тренировку|стрижку)(?: |$)/iu.test(v))v=v.replace(/^на +/iu,'')
+  }
+  return {d,v:v.replace(/^[а-яё]/u,c=>c.toUpperCase())}
  }
  const el=id=>document.getElementById(id)
  const panel=el('speechPanel'),hint=el('speechHint'),submit=form.querySelector('header button:last-child')
@@ -39,25 +51,37 @@
   if(r)r.abort()
  }
  function preview(){
+  pending=false
   stop()
   const item=parse(entry.value)
   if(item){
    ritmDateField.value=item.d
    entry.value=item.v
    hint.textContent='Проверь дату и текст, затем нажми «Готово».'
-  }else hint.textContent='Дату не удалось определить. Проверь или выбери её вручную.'
+  }else hint.textContent='Проверь дату и текст. Нажми «Готово» ещё раз для сохранения.'
   el('parseSpeech').hidden=!!item
  }
  function fallback(){
+  pending=true
   stop()
   hint.textContent='Нажми микрофон на клавиатуре и скажи «Завтра забрать заказ». Затем нажми «Определить дату из текста».'
   el('parseSpeech').hidden=false
   entry.focus()
  }
+ // Keyboard dictation can bypass the explicit parsing button.
+ let pending=false
+ form.addEventListener('submit',e=>{
+  if(!panel.hidden&&pending){
+   e.preventDefault()
+   e.stopImmediatePropagation()
+   preview()
+  }
+ },true)
  el('parseSpeech').onclick=preview
  editor.addEventListener('close',()=>{stop();panel.hidden=true})
  document.addEventListener('visibilitychange',()=>{if(document.hidden&&active)fallback()})
  el('mic').onclick=()=>{
+  pending=false
   edit()
   panel.hidden=false
   const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition
