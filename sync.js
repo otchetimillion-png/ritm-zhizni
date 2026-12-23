@@ -392,7 +392,35 @@ const journal=(()=>{
    return await api.updatePrefs({prefs})
   }finally{running=false;queue()}
  }
- return {change,retry,pending,
+ // Explicit migration rehearsal. The existing sync path never calls this.
+ async function seedTable(){
+  const owner=uid,version=revision
+  function guard(){
+   if(!owner||owner!==account||owner!==uid||version!==revision||loading||locked||
+      editor.open||pending()||localStorage.getItem(active)!==owner)throw Error('retry')
+  }
+  if(running)throw Error('busy')
+  guard()
+  running=true
+  try{
+   const me=await api.get()
+   guard()
+   const s=me.prefs.ritm_v1
+   if(me.$id!==owner||!!secret!==encrypted(s)||(!secret&&me.prefs.ritm_secure))throw Error('session')
+   const remote=await decode(s,secret)
+   function check(){
+    guard()
+    if(JSON.stringify(merge(rows,remote,readLocal()))!==JSON.stringify(remote))throw Error('retry')
+   }
+   check()
+   const result=await journalTable.seed(api,owner,remote,secret,guard)
+   const latest=await api.get()
+   check()
+   if(latest.$id!==owner||latest.prefs.ritm_v1!==s||latest.prefs.ritm_secure!==me.prefs.ritm_secure)throw Error('retry')
+   return result
+  }finally{running=false;queue()}
+ }
+ return {seedTable,change,retry,pending,
   get scope(){return uid?'account:'+uid:'guest'},
   get available(){return !locked&&!loading&&(localStorage.getItem(active)||'')===uid},
   get locked(){return locked},get protected(){return locked||!!secret},

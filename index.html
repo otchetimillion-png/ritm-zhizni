@@ -283,4 +283,4 @@ if('serviceWorker' in navigator){
 navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='ritm-today'&&!editor.open){refresh();day=today;go(0)}})
 navigator.serviceWorker.register('./sw.js').catch(()=>{document.querySelector('#warning').textContent='Офлайн-режим недоступен'})
 }
-</script><script src="./voice.js"></script><script src="./backup.js"></script><script src="./sdk.js"></script><script src="./nacl-fast.min.js"></script><script src="./vault.js"></script><script src="./sync.js"></script><script src="./account.js"></script></html>
+</script><script src="./voice.js"></script><script src="./backup.js"></script><script src="./sdk.js"></script><script src="./nacl-fast.min.js"></script><script src="./vault.js"></script><script src="./tables.js"></script><script src="./sync.js"></script><script src="./account.js"></script></html>

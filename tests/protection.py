@@ -166,4 +166,44 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
  c.click('#rescueBody button.active');c.get_by_text('Проверь ключ, аккаунт',exact=False).wait_for()
  assert c.evaluate('notes.length')==0
  print('Guest has no access to account history or encrypted file OK')
+ for secure in (False, True):
+  s={};a=page(s)
+  a.on('dialog',lambda dialog:dialog.accept())
+  add(a,'Секрет');add(a,'Удалённая')
+  a.locator('.task button').first.click();a.click('#removeNote');synced(a)
+  if secure:enable(a)
+  a.wait_for_timeout(900)
+  baseline=dict(s)
+  a.evaluate("""()=>{
+   window.table=new Map()
+   window.interrupt=true
+   RitmSDK.Account.prototype.client={
+    config:{endpoint:'https://mock.invalid/v1',project:'demo'},
+    async call(method,url,headers,body){
+     if(method==='get'){
+      const id=url.pathname.split('/').pop()
+      if(!table.has(id))throw {code:404,type:'row_not_found'}
+      return structuredClone(table.get(id))
+     }
+     if(method!=='post'||table.has(body.rowId))throw Error('overwrite')
+     table.set(body.rowId,{$id:body.rowId,$permissions:body.permissions,...body.data})
+     if(interrupt){window.interrupt=false;throw Error('lost-response')}
+    }
+   }
+  }""")
+  run="async()=>{try{return await journal.seedTable()}catch(e){return e.message}}"
+  assert a.evaluate(run)=='lost-response'
+  assert a.evaluate(run)==dict(created=1,verified=2)
+  assert a.evaluate(run)==dict(created=0,verified=2)
+  rows=a.evaluate('[...table.values()]')
+  assert len(rows)==2 and all(sorted(r['$permissions'])==sorted(f'{op}("user:demo")' for op in ('read','update','delete')) for r in rows)
+  if secure:assert all(r['payload'].startswith('E1.') and 'Секрет' not in r['payload'] for r in rows)
+  else:assert sum(bool(json.loads(r['payload'][3:]).get('deleted')) for r in rows)==1
+  a.evaluate("""[...table.values()][0].$permissions.push('read("any")')""")
+  assert a.evaluate(run)=='permissions'
+  a.evaluate("""()=>{const r=[...table.values()][0];r.$permissions.pop();r.payload='J2.{}'}""")
+  assert a.evaluate(run) in ('mismatch','key','format')
+  assert baseline==s
+  print('Table seed, resume, no duplicates, ACL and integrity guards OK',secure)
+  a.close()
  b.close();srv.shutdown()
