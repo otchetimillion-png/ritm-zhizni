@@ -44,10 +44,11 @@ for(let k=0;k<(page?42:7);k++){let s=shift(start,k);html+='<button style="opacit
 html+='</section>'
 let a=tasks.filter(x=>x.d===day),count=a.filter(x=>x.done).length
 if(a.length)html+='<small>Выполнено '+count+' из '+a.length+'</small><progress value="'+count+'" max="'+a.length+'"></progress>'
-let extra=a.filter(x=>notes[x.i].d!==day)
+let extra=a.filter(x=>!x.done&&notes[x.i].d!==day)
 if(extra.length)html+='<aside>Из других дней</aside><article class="compact">'+extra.map(x=>line(x,x.i,x.j)+'<button class="source" onclick="edit('+x.i+','+x.j+')"><small>↗ '+fmt(notes[x.i].d)+'</small></button>').join('')+'</article>'
-let rows=notes.map(({t,b,d},i)=>d!==day?'':b.length?b.map((x,j)=>line(x,i,j)+(!x.done&&x.done!==undefined&&d<today?'<small>Перенесено на сегодня</small>':'')).join(''):line({v:t},i,0)).join('')
-html+='<aside>Заметки</aside><article class="compact">'+(rows||'<button class=on onclick="edit()">＋ Создать заметку</button>')+'</article>'
+let rows=notes.map(({t,b,d},i)=>d!==day?'':b.length?b.map((x,j)=>x.done?"":line(x,i,j)+(!x.done&&x.done!==undefined&&d<today?'<small>Перенесено на сегодня</small>':'')).join(''):line({v:t},i,0)).join('')
+if(rows||!a.length)html+='<aside>Напоминания</aside><article class="compact">'+(rows||'<button class=on onclick="edit()">＋ Создать напоминание</button>')+'</article>'
+if(count)html+='<aside>Выполнено</aside><article class="compact">'+a.filter(x=>x.done).map(x=>line(x,x.i,x.j)).join('')+'</article>'
 }
 app.innerHTML=html;window.paintAccount?.()}
 let part
