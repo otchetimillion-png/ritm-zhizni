@@ -108,7 +108,6 @@
   try{await api.deleteSession({sessionId:'current'})}catch(e){if(e.code!==401)throw e}
   user=null;journal.connect(api,null);show()
  })
- const backups=document.querySelector('details')
  const digest=document.createElement('details')
  digest.hidden=true
  const hours=Array.from({length:24},(_,i)=>String(i).padStart(2,'0'))
@@ -186,9 +185,6 @@
  toggleDigest.onchange=()=>configure(!toggleDigest.checked)
  am.onchange=pm.onchange=()=>configure(false,true)
  dialog.addEventListener('close',()=>{digest.open=false})
- find('#leave').before(backups)
- backups.hidden=false
- dialog.addEventListener('close',()=>{backups.open=false})
  find('#leave').onclick=()=>dialog.close()
  dialog.onclose=()=>{input(verify).value='';input(person).value=user?.name||''}
  find('#moveGuest').onclick=()=>journal.importGuest()
