@@ -222,6 +222,53 @@
  schedule.onsubmit=e=>e.preventDefault()
  toggleDigest.onchange=()=>configure(!toggleDigest.checked)
  am.onchange=pm.onchange=()=>configure(false,true)
+ // Newest first. Keep original identifiers for releases before 1.0.
+ const releases=[
+  ['1.0','2026-12-23','Добавили полную историю обновлений и перешли на новую нумерацию.'],
+  ['28','2026-12-23','В профиле появились статистика, настройки оформления и кнопка для отправки ссылки друзьям.'],
+  ['27','2026-12-23','Подписи уведомлений меняются в зависимости от выбранного времени суток.'],
+  ['26','2026-12-23','Выровняли плюс на кнопке добавления.'],
+  ['25','2026-12-23','Имя стало заголовком профиля, а почта переместилась под него.'],
+  ['24','2026-12-23','Редактирование имени открывается по нажатию на карандаш.'],
+  ['23','2026-12-23','Убрали из профиля кнопку переноса записей с устройства.'],
+  ['22','2026-12-23','Скрыли раздел резервного копирования в профиле.'],
+  ['21','2026-12-23','Добавили колокольчик и галочку для включения уведомлений.'],
+  ['20','2026-12-23','Появились две ежедневные сводки с выбором времени.'],
+  ['19','2026-12-23','Голосовой ввод научился пропускать приветствия перед командой.'],
+  ['18','2026-12-23','Голосовой ввод отделяет просьбу и дату от названия дела.'],
+  ['17','2026-12-23','Теперь можно надиктовать задачу и проверить дату перед сохранением.'],
+  ['16','2026-12-23','На иконке приложения появился карандаш.'],
+  ['15','2026-12-23','Выполненные дела учитываются в выбранный день. Точки в календаре показывают активные задачи.'],
+  ['14','2026-12-23','Переименовали «Заметки» в «Напоминания» и выделили раздел «Выполнено».'],
+  ['13','2026-12-23','На телефоне и ПК появилась иконка календаря с галочкой.'],
+  ['12','2026-12-23','Скрыли подсказки контактов при вводе имени и почты на ПК.'],
+  ['11','2026-12-23','При открытии профиля и окна входа поля больше не активируются автоматически.'],
+  ['10','2026-12-23','Отключили приближение двойным касанием и сохранили масштабирование двумя пальцами.'],
+  ['9','2026-12-23','В верхней панели появилось имя пользователя.'],
+  ['8','2026-12-23','Скрыли сообщения об успешной синхронизации и перенесли резервное копирование в профиль.'],
+  ['7','2026-12-23','Добавили синхронизацию между устройствами и перенос гостевых записей.'],
+  ['6','2026-12-23','Подключили вход по одноразовому коду из письма.'],
+  ['5','2026-12-22','Добавили пояснение о хранении записей в гостевом режиме.'],
+  ['4','2026-12-22','Приложение получило название «Ритм жизни».'],
+  ['3','2026-12-22','Опубликовали приложение на GitHub Pages и добавили перенос записей через файл.'],
+  ['2','2026-12-22','Подняли нижнюю панель выше закруглённых краёв экрана.'],
+  ['1','2026-12-22','Первая версия «Ритма» с календарём, списком дел и работой без интернета.']
+ ]
+ const changes=document.createElement('dialog')
+ changes.id='changes'
+ changes.setAttribute('aria-labelledby','changesTitle')
+ changes.innerHTML=`<header><h3 id="changesTitle">История обновлений</h3><button type="button" aria-label="Закрыть историю" autofocus>×</button></header><div class="changeList"></div>`
+ document.body.append(changes)
+ const list=changes.querySelector('.changeList')
+ let lastDate=''
+ for(const [version,stamp,description] of releases){
+  if(lastDate!==stamp){
+   list.insertAdjacentHTML('beforeend',`<time datetime="${stamp}">${fmt(stamp,{day:'numeric',month:'long',year:'numeric'})}</time>`)
+   lastDate=stamp
+  }
+  list.insertAdjacentHTML('beforeend',`<div><strong>${version}</strong><p>${description}</p></div>`)
+ }
+ changes.querySelector('button').onclick=()=>changes.close()
  const menu=document.createElement('div')
  menu.id='personal'
  const icon=path=>`<svg aria-hidden="true" width="32" height="32" viewBox="0 0 32 32"><rect width="32" height="32" rx="10" fill="var(--accent)"/><path d="${path}" fill="none" stroke="#17191d" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`
@@ -237,10 +284,13 @@
  <button id="shareApp" type="button">${icon('M16 19V5m-5 5 5-5 5 5M11 15H8v10h16V15h-3')}Поделиться приложением</button>
  <small id="shareResult" role="status"></small>
  <details id="about"><summary>${icon('M25 16a9 9 0 1 1-18 0 9 9 0 1 1 18 0M16 15v6m0-10v.4')}О приложении</summary>
- <div class="inset"><strong>Ритм жизни · Версия 28</strong><small id="joined"></small>
- <p>28 · Статистика, оформление и ссылка для друзей.</p>
- <p>27 · Подписи уведомлений зависят от времени суток.</p>
- <p>26 · Выровняли плюс на кнопке добавления.</p></div></details>`
+ <div class="inset"><strong>Ритм жизни · Версия ${releases[0][0]}</strong><small id="joined"></small>
+ ${releases.slice(0,3).map(([v,,text])=>`<p>${v} · ${text}</p>`).join('')}
+ <button id="openChanges" type="button" class="on">Вся история обновлений</button></div></details>`
+ menu.querySelector('#openChanges').onclick=()=>{
+  changes.showModal()
+  list.scrollTop=0
+ }
  find('#leave').before(menu)
  find('#rhythm').after(digest)
  menu.append(find('#logout'))
