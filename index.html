@@ -56,7 +56,7 @@ dialog input,textarea{font-size:max(var(--size),16px)}
 #stats{text-align:center}
 .totals,.bars{display:grid;grid-template-columns:repeat(3,1fr);margin-top:8px}
 .totals>div{color:var(--ink);font-weight:700;font-size:22px}
-#personal small{display:block;color:var(--muted)}
+#personal small:not([hidden]){display:block;color:var(--muted)}
 .totals small{font-weight:400;font-size:12px}
 .bars{grid-template-columns:repeat(7,1fr);align-items:end;margin-top:16px;font-size:12px}
 .bars div div{width:50%;max-width:22px;margin:5px auto;background:var(--ink);border-radius:5px}
