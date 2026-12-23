@@ -89,6 +89,20 @@ dialog input,textarea{font-size:max(var(--size),16px)}
 #syncNotice button{flex:none;padding:7px 2px;color:var(--ink);font-weight:600}
 #syncNotice small{color:inherit}
 nav{z-index:2}
+#rescue{width:min(94%,470px);overscroll-behavior:contain}
+#rescue header{margin-bottom:10px}
+#rescueBody button{width:100%;border-radius:12px;min-height:44px;margin:4px 0}
+#rescueBody .version{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--field);padding:11px 14px;text-align:left}
+#rescueBody .version small{white-space:nowrap;color:var(--muted)}
+#rescueBody p,#rescueMsg{font-size:14px;color:var(--muted);white-space:normal}
+#rescueBody h4{margin:18px 0 6px}
+#restoreList{max-height:42dvh;overflow:auto;overscroll-behavior:contain}
+#restoreList label{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);align-items:center}
+#restoreList input{flex:none;width:22px;height:22px;accent-color:var(--accent)}
+#restoreList small{display:block;color:var(--muted)}
+#rescueBody input[type=password]{border:1px solid var(--ink)}
+#rescueMsg:not(:empty){display:block;padding:10px 0;color:var(--ink)}
+#profile #recoveryButton{color:var(--ink)}
 </style>
 <svg id="lights" aria-hidden="true" viewBox="0 0 390 38" preserveAspectRatio="none">
  <defs>
@@ -135,12 +149,16 @@ nav{z-index:2}
  <path d="M379.17 5.7V9.7" stroke="currentColor"/><use href="#ball" x="379.17" y="14.7" color="#87ce96"/>
  <use href="#bead" x="390.0" y="2.0" class="gold"/>
 </svg>
-<main id="app"></main><details hidden style="padding:12px 20px;color:#a1a4ac;font-size:14px"><summary>Резервная копия</summary><p>Файл содержит личные записи. Храни его у себя.</p><button class=on id=exportData>Сохранить копию</button><button onclick="document.getElementById('backup').click()">Импортировать</button><input hidden type=file id=backup accept=".json,application/json"></details><div style="height:calc(120px + env(safe-area-inset-bottom))" id=spacer></div><nav><button onclick="go(0)">День</button><button onclick="go(1)">Календарь</button><button onclick="go(2)">Все дела</button><button id="mic" aria-label="Создать голосом"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button><button id="plus" aria-label="Новая заметка" onclick="edit()"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button></nav>
+<main id="app"></main><dialog id="rescue" aria-labelledby="rescueTitle">
+<header><h3 id="rescueTitle">Восстановление</h3><button id="closeRescue">Закрыть</button></header>
+<div id="rescueBody"></div><small role="status" id="rescueMsg"></small>
+<input hidden type="file" id="backup" accept=".json,application/json">
+</dialog><div style="height:calc(120px + env(safe-area-inset-bottom))" id=spacer></div><nav><button onclick="go(0)">День</button><button onclick="go(1)">Календарь</button><button onclick="go(2)">Все дела</button><button id="mic" aria-label="Создать голосом"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button><button id="plus" aria-label="Новая заметка" onclick="edit()"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button></nav>
 <dialog id="profile" aria-labelledby="guestHeading">
 <h3 id="guestHeading">Гостевой режим</h3>
 <p>Можно пользоваться без регистрации. Записи хранятся только на этом устройстве. Для синхронизации между устройствами понадобится вход в аккаунт.</p>
 <small>Вход пока недоступен. Перед удалением приложения сохрани копию записей.</small>
-<form method="dialog"><button class="active">Продолжить без входа</button><button class="on" onclick="document.querySelector('details').hidden=false;document.querySelector('details').open=true;document.querySelector('details').scrollIntoView()">Перенос записей</button></form>
+<form method="dialog"><button class="active">Продолжить без входа</button><button type="button" class="on" onclick="rescueUI.open()">Восстановление</button></form>
 </dialog><dialog id="editor"><form id="form"><header><button type=button onclick="editor.close()">Отмена</button><button>Готово</button></header><div id="saveError" role="alert"></div><div id="speechPanel" hidden><small id="speechHint" role="status"></small><button type="button" class="on" id="parseSpeech">Определить дату из текста</button></div><input type=date required id="ritmDateField"><textarea id=entry placeholder="Что нужно сделать?" rows=3 required></textarea><button type=button class=danger id="removeNote">Удалить запись</button></form></dialog>
 <script>
 const key=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(x=>String(x).padStart(2,'0')).join('-'), date=s=>new Date(s+'T12:00:00'), shift=(s,n)=>{let d=date(s);d.setDate(d.getDate()+n);return key(d)},fmt=(s,opt={day:'numeric',month:'long'})=>date(s).toLocaleDateString('ru',opt),esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
@@ -165,6 +183,7 @@ function commitEdit(change){
   else{warning=message;render()}
   return false
  }
+ rescueUI.capture(previous,notes)
  warning=''
  return true
 }
@@ -198,7 +217,7 @@ function line(x,i,j){
 return '<div class="task">'+'<input type=checkbox aria-label="Выполнено" '+(x.done?'checked':'')+' onchange="toggle('+i+','+j+')"><button onclick="edit('+i+','+j+')">'+esc(x.v)+'</button></div>'
 }
 let group=a=>a.map(x=>'<article class="compact">'+line(x,x.i,x.j)+'</article>').join('')
-let html='<header><b><i class="emblem"><img src="./pencil-180.png" width=26 style="vertical-align:middle;border-radius:7px">'+santa+'</i> РИТМ ЖИЗНИ</b><div class=row><button onclick="day=today;go(0)">Сегодня</button><button class=guest onclick="document.getElementById(&quot;profile&quot;).showModal()">Гость</button></div></header><div id=syncNotice hidden><small id=localStatus role=status></small><button type=button onclick="journal.retry()">Повторить</button></div><div id=warning>'+warning+'</div>'
+let html='<header><b><i class="emblem"><img src="./pencil-180.png" width=26 style="vertical-align:middle;border-radius:7px">'+santa+'</i> РИТМ ЖИЗНИ</b><div class=row><button onclick="day=today;go(0)">Сегодня</button><button class=guest onclick="document.getElementById(&quot;profile&quot;).showModal()">Гость</button></div></header><div id=syncNotice hidden><small id=localStatus role=status></small><button type=button onclick="journal.retry()">Повторить</button><button type=button onclick="rescueUI.open()">Копии</button></div><div id=warning>'+warning+'</div>'
 if(window.ritmLocked){
  html+='<article><h3>Записи заблокированы</h3><button class="on" onclick="document.querySelector(\'#profile\').showModal();document.querySelector(\'#security\').open=true">Открыть безопасность</button></article>'
 }else if(page===2){

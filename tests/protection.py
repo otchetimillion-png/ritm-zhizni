@@ -99,4 +99,67 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
  a.wait_for_function("""async()=>{const p=await cloudRead();const stream=new Blob([Uint8Array.from(atob(p.ritm_v1),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'));return (await new Response(stream).json()).length===2}""")
  assert len(read(s))==2
  print('concurrent adds with both clients kept open OK')
+ a.close();c.close()
+ def recovery(t):
+  t.click('.guest')
+  if t.is_visible('#security summary') and not t.evaluate('document.querySelector("#security").open'):
+   t.click('#security summary')
+  t.click('#recoveryButton')
+ def leave(t):
+  t.click('#closeRescue');t.click('#leave')
+ s={};a=page(s)
+ a.on('dialog',lambda dialog:dialog.accept())
+ add(a,'Прогулка');a.click('.task input');synced(a)
+ a.click('.task button');a.click('#removeNote');synced(a)
+ recovery(a);a.locator('.version').first.click()
+ assert a.evaluate('notes.length')==0 and 'Выполнено' in a.inner_text('#restoreList')
+ quota(a);a.click('#applyRestore')
+ assert a.evaluate('notes.length')==0 and 'Не удалось' in a.inner_text('#rescueMsg')
+ a.evaluate('blockSave=false');a.click('#applyRestore')
+ assert a.evaluate('notes[0].b[0].done')
+ leave(a);synced(a)
+ print('Last task recovered with checkbox after quota retry')
+ add(a,'Тренировка');synced(a);enable(a)
+ key=a.evaluate('journal.recovery')
+ recovery(a);a.wait_for_selector('.version')
+ assert a.evaluate("""new Promise(resolve=>{const r=indexedDB.open('ritm.recovery')
+  r.onsuccess=()=>{const q=r.result.transaction('history').objectStore('history').get('account:demo')
+  q.onsuccess=()=>resolve(q.result.length>=3&&q.result.every(n=>n.sealed&&n.data.startsWith('E1.')))}})""")
+ with a.expect_download() as dl:a.click('#rescueBody button.active')
+ path=Path(td,'copy.json');dl.value.save_as(path)
+ assert 'Прогулка' not in path.read_text() and key not in path.read_text() and json.loads(path.read_text())['sealed']
+ leave(a)
+ for i in range(2):
+  a.locator('.task button').first.click();a.click('#removeNote')
+ add(a,'Билеты');synced(a)
+ c=page(s);c.click('.guest')
+ if not c.is_visible('[data-action=unlock]'):c.click('#security summary')
+ c.fill('#vaultPanel input',key);c.click('[data-action=unlock]');c.wait_for_selector('[data-action=reveal]');c.click('#leave')
+ recovery(c);c.set_input_files('#backup',path);c.wait_for_selector('#restoreList')
+ assert c.evaluate('notes.length')==1 and c.locator('#restoreList input').count()==2
+ c.locator('#restoreList input').first.uncheck();c.click('#applyRestore')
+ assert c.evaluate('notes.length===2 && notes.some(n=>n.b[0].v==="Билеты")')
+ leave(c);synced(c);recovery(c);c.set_input_files('#backup',path);c.wait_for_selector('#restoreList')
+ assert c.locator('#restoreList input').count()==1
+ c.click('#applyRestore');leave(c);synced(c);recovery(c);c.set_input_files('#backup',path)
+ c.get_by_text('Добавлять нечего',exact=False).wait_for()
+ assert c.evaluate('notes.length')==3
+ print('Encrypted history migration, export, second browser, selective restore and deduplication OK')
+ leave(c);recovery(c)
+ c.set_input_files('#backup',dict(name='bad.json',mimeType='application/json',buffer=b'{'))
+ c.get_by_text('Файл повреждён',exact=False).wait_for()
+ assert c.evaluate('notes.length')==3
+ leave(c)
+ for i in range(12):c.evaluate('toggle(0,0)')
+ recovery(c);c.wait_for_selector('.version')
+ assert c.locator('.version').count()==10
+ print('Invalid file rejected, 10 version cap OK')
+ leave(c);synced(c);c.on('dialog',lambda dialog:dialog.accept())
+ c.click('.guest');c.click('#logout');c.wait_for_function("journal.scope==='guest'");c.click('#leave')
+ recovery(c);c.get_by_text('Копии появятся',exact=False).wait_for()
+ assert c.locator('.version').count()==0
+ c.set_input_files('#backup',path);c.fill('#rescueBody input',key)
+ c.click('#rescueBody button.active');c.get_by_text('Проверь ключ, аккаунт',exact=False).wait_for()
+ assert c.evaluate('notes.length')==0
+ print('Guest has no access to account history or encrypted file OK')
  b.close();srv.shutdown()

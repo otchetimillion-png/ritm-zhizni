@@ -66,6 +66,7 @@ const journal=(()=>{
   localStorage.setItem(storage(),k?vault.seal(k,'local:'+uid,json):json)
  }
  function lock(){
+  rescueUI.dismiss()
   locked=true;secret=null;rows=[];editor.close();draw()
   try{localStorage.setItem('ritm.lock.'+uid,'1')}catch{}
   label('Записи заблокированы · Открой профиль → Безопасность')
@@ -78,7 +79,7 @@ const journal=(()=>{
    const data=readLocal(k)
    if(!encrypted(local()))return
    secret=k;rows=data;locked=false;label(pending()?waiting:'');draw()
-  }catch{}finally{if(uid===owner){loading=false;queue()}}
+  }catch{}finally{if(uid===owner){loading=false;rescueUI.capture(notes);queue()}}
  }
  async function encode(data,k){
   const packed=await pack(data)
@@ -150,7 +151,9 @@ const journal=(()=>{
    }
    check()
    writeLocal(data,next)
+   rescueUI.dismiss()
    secret=next;rows=data;locked=false;revision++;label('');draw()
+   await rescueUI.capture(notes)
    localStorage.removeItem('ritm.lock.'+owner)
    if(!next)await vault.forget(owner)
    return {...me,prefs}
@@ -158,6 +161,7 @@ const journal=(()=>{
  }
  function switchTo(next){
   if(next===uid)return
+  rescueUI.dismiss()
   const raw=localStorage.getItem(next?prefix+next:'ritm1')
   const data=encrypted(raw)?[]:JSON.parse(raw||'[]')
   if(next)localStorage.setItem(active,next)
@@ -250,6 +254,7 @@ const journal=(()=>{
     if(me.prefs.ritm_secure||!s||!me.prefs.ritm_off||vault.open(secret,'disable:'+owner,me.prefs.ritm_off)!=='confirmed')throw Error('retry')
     await unpack(s)
     if(stale())return
+    rescueUI.dismiss()
     writeLocal(merge(rows,readLocal()),null);secret=null
     localStorage.removeItem('ritm.lock.'+owner)
     await vault.forget(owner)
@@ -261,7 +266,8 @@ const journal=(()=>{
    const combined=merge(rows,remote,readLocal())
    const json=JSON.stringify(combined)
    if(json!==JSON.stringify(rows)){
-    writeLocal(combined);rows=combined;draw()
+    const prior=notes
+    writeLocal(combined);rows=combined;draw();rescueUI.capture(prior,notes)
    }
    const changed=json!==JSON.stringify(remote)
    const cfg=me.prefs.ritm_digest
@@ -299,6 +305,7 @@ const journal=(()=>{
   api=client;account=user?.$id||''
   if(uid!==account)switchTo(account)
   if(uid&&(encrypted(user.prefs.ritm_v1)||user.prefs.ritm_secure)&&!secret&&!loading&&!locked)lock()
+  rescueUI.capture(notes)
   if(uid)sync()
  }
  function importGuest(){
@@ -385,7 +392,10 @@ const journal=(()=>{
    return await api.updatePrefs({prefs})
   }finally{running=false;queue()}
  }
- return {change,retry,pending,get locked(){return locked},get protected(){return locked||!!secret},
+ return {change,retry,pending,
+  get scope(){return uid?'account:'+uid:'guest'},
+  get available(){return !locked&&!loading&&(localStorage.getItem(active)||'')===uid},
+  get locked(){return locked},get protected(){return locked||!!secret},
   approve:code=>vault.approve(secret,code),get recovery(){return secret?vault.format(secret):''},
   setDigest,saveLocal,connect,sync,paint,importGuest}
 })()

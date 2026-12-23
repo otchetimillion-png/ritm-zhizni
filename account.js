@@ -238,6 +238,7 @@
  am.onchange=pm.onchange=()=>configure(false,true)
  // Newest first. Continue sequential integer versions.
  const releases=[
+  ['36','2026-12-23','Добавили автоматические копии на устройстве, выборочное восстановление и сохранение в файл.'],
   ['35','2026-12-23','При ошибке сохранения текст остаётся в редакторе. Добавили повтор синхронизации и раздельное сохранение текста, даты и галочки.'],
   ['34','2026-12-23','Обновили гирлянду, добавили шапку на эмблему и ёлку рядом с датой.'],
   ['33','2026-12-23','Добавили новогоднюю гирлянду с 15 декабря по 10 января. Её можно выключить в «Оформлении».'],
@@ -317,6 +318,14 @@
  find('#rhythm').after(digest)
  menu.append(find('#logout'))
  const security=find('#security'),panel=find('#vaultPanel')
+ const recover=document.createElement('button')
+ recover.id='recoveryButton';recover.type='button';recover.textContent='Восстановление записей'
+ recover.onclick=()=>rescueUI.open()
+ function recoveryPlacement(){
+  recover.hidden=journal.locked||!!token
+  if(user){if(recover.parentElement!==security)security.append(recover)}
+  else if(recover.parentElement!==dialog)find('#leave').before(recover)
+ }
  let state='',candidate,pair,generation=0
  function securityView(){
   generation++;candidate=null;pair=null
@@ -395,7 +404,7 @@
    message('Проверяем записи…')
    user=await journal.change(mode,k)
    securityView();show()
-   message(mode==='disable'?'Защита отключена.':mode==='unlock'?'Записи разблокированы.':'Защита включена.')
+   message(mode!=='disable'&&rescueUI.failed?'Записи защищены. Не удалось обновить местные копии. Старые копии могут остаться без шифрования.':mode==='disable'?'Защита отключена.':mode==='unlock'?'Записи разблокированы.':'Защита включена.')
   }catch(err){
    if(serial===generation)message(err.message==='limit'?'Недостаточно места в облаке.':err.message==='key'||['respond','accept'].includes(action)?'Проверь ключ или код и попробуй снова.':'Не удалось проверить сохранение. Закрой другие копии приложения и проверь соединение.')
   }finally{busy=false;panel.inert=false;find('#leave').disabled=false}
@@ -407,6 +416,7 @@
   if(state!==(journal.locked?'locked':journal.protected?'on':'off'))securityView()
   digest.hidden=!user||journal.locked
   menu.hidden=!user
+  recoveryPlacement()
   const created=user?.registration||user?.$createdAt
   find('#joined').textContent=created?'Дата регистрации — '+new Date(created).toLocaleDateString('ru-RU'):''
   if(find('#rhythm').open)updateStats()
