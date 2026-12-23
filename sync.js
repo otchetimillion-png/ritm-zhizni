@@ -126,10 +126,8 @@ const journal=(()=>{
   }catch{alert('Не удалось завершить перенос. Сохрани резервную копию.')}
  }
  function paint(){
-  const move=document.querySelector('#moveGuest')
-  if(move)move.hidden=!uid||uid!==account||!localStorage.ritm1||localStorage.ritm1==='[]'
   const hint=document.querySelector('#syncHint')
-  if(hint)hint.textContent=uid?status:'Без входа записи остаются только на устройстве. После входа их можно перенести в аккаунт Appwrite.'
+  if(hint)hint.textContent=uid?status:'Без входа записи остаются только на устройстве.'
  }
  try{switchTo(localStorage.getItem(active)||'')}catch{warning='Не удалось открыть локальную копию';render()}
  window.addEventListener('online',()=>account?sync():window.retryAccount?.())

@@ -23,7 +23,7 @@
  <button type="button" class="on">Выйти на этом устройстве</button>
  </form>
  <p role="status"></p>
- <small id="syncHint"></small><button class="on" id="moveGuest" hidden>Перенести записи с устройства</button>
+ <small id="syncHint"></small>
  <button id="leave"></button>`
  const find=s=>dialog.querySelector(s)
  const login=find('#login'),verify=find('#verify'),person=find('#person'),msg=find('[role=status]')
@@ -187,7 +187,6 @@
  dialog.addEventListener('close',()=>{digest.open=false})
  find('#leave').onclick=()=>dialog.close()
  dialog.onclose=()=>{input(verify).value='';input(person).value=user?.name||''}
- find('#moveGuest').onclick=()=>journal.importGuest()
  window.retryAccount=()=>run(restore)
  show();run(restore)
 })()
