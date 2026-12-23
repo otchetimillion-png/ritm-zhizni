@@ -3,19 +3,49 @@ const journal=(()=>{
  const active='ritm.active',prefix='ritm.user.'
  let uid='',rows=[],status='',timer,running=false,revision=0
  const storage=()=>uid?prefix+uid:'ritm1'
+ let guestSnapshot=null
+ try{guestSnapshot=localStorage.getItem('ritm1')}catch{}
+ const marker=()=> 'ritm.pending.'+uid
+ const pending=()=>!!uid&&!!localStorage.getItem(marker())
+ const waiting='Изменения пока только на этом устройстве'
+ function showStatus(){
+  const target=document.querySelector('#localStatus')
+  if(!target)return
+  target.textContent=status
+  const notice=document.querySelector('#syncNotice')
+  if(notice)notice.hidden=!status||locked
+ }
  const label=s=>{
   status=s
-  document.querySelector('#localStatus').textContent=s
+  showStatus()
   const hint=document.querySelector('#syncHint')
   if(hint)hint.textContent=s
  }
  const id=()=>crypto.randomUUID()
  const value=n=>JSON.stringify([n.d,n.b])
+ // Single-task records have independent clocks for text, date and completion.
+ // Older records use their edit timestamp as the initial clock for all three.
+ function clocks(n){
+  // A pre-35 client may have edited a record without updating field clocks.
+  return Array.isArray(n.clocks)&&n.clocks.length===3&&Math.max(...n.clocks)===n.ts?n.clocks:[n.ts,n.ts,n.ts]
+ }
+ function combine(a,b){
+  const winner=a.ts>b.ts||(a.ts===b.ts&&JSON.stringify(a)>JSON.stringify(b))?a:b
+  if(a.deleted||b.deleted||a.b.length!==1||b.b.length!==1||(!a.clocks&&!b.clocks))return winner
+  const left=clocks(a),right=clocks(b)
+  const pick=i=>left[i]===right[i]?winner:left[i]>right[i]?a:b
+  const item={...winner.b[0],v:pick(0).b[0].v}
+  const state=pick(2).b[0]
+  item.done=state.done
+  if(state.at===undefined)delete item.at
+  else item.at=state.at
+  return {...winner,d:pick(1).d,b:[item],clocks:left.map((v,i)=>Math.max(v,right[i]))}
+ }
  function merge(...sets){
   const map=new Map()
   for(const n of sets.flat()){
    const prev=map.get(n.id)
-   if(!prev||prev.ts<n.ts||(prev.ts===n.ts&&JSON.stringify(n)>JSON.stringify(prev)))map.set(n.id,n)
+   map.set(n.id,prev?combine(prev,n):n)
   }
   return [...map.values()].sort((a,b)=>b.created-a.created||a.id.localeCompare(b.id))
  }
@@ -47,7 +77,7 @@ const journal=(()=>{
    if(owner!==uid||!k)return
    const data=readLocal(k)
    if(!encrypted(local()))return
-   secret=k;rows=data;locked=false;label('');draw()
+   secret=k;rows=data;locked=false;label(pending()?waiting:'');draw()
   }catch{}finally{if(uid===owner){loading=false;queue()}}
  }
  async function encode(data,k){
@@ -136,25 +166,54 @@ const journal=(()=>{
   secret=null;locked=false;loading=false
   if(uid&&encrypted(raw)){lock();loadPrivate(uid);return}
   if(uid&&localStorage.getItem('ritm.lock.'+uid)){lock();return}
-  if(uid){rows=data;label('');draw()}
-  else{window.ritmLocked=false;document.querySelectorAll("#mic,#plus").forEach(b=>b.disabled=false);rows=[];notes=data;label('');render()}
+  if(uid){rows=data;label(pending()?waiting:'');draw()}
+  else{window.ritmLocked=false;document.querySelectorAll("#mic,#plus").forEach(b=>b.disabled=false);rows=[];guestSnapshot=raw;notes=data;label('');render()}
  }
  function saveLocal(){
-  if(!uid){localStorage.ritm1=JSON.stringify(notes);return}
+  if((localStorage.getItem(active)||'')!==uid)throw Error('stale')
+  if(!uid){
+   if(local()!==guestSnapshot)throw Error('stale')
+   const json=JSON.stringify(notes)
+   localStorage.setItem('ritm1',json);guestSnapshot=json
+   return
+  }
   if(locked||encrypted(local())!==!!secret)throw Error('locked')
   const before=new Map(rows.map(n=>[n.id,n]))
   const now=Date.now()
   for(const n of notes){
    if(!n.id){n.id=id();n.created=now}
    const old=before.get(n.id)
-   if(!old||value(n)!==value(old))n.ts=Math.max(now,(old?.ts||0)+1)
+   if(!old||value(n)!==value(old)){
+    n.ts=Math.max(now,(old?.ts||0)+1)
+    if(old?.b?.length===1&&n.b.length===1){
+     const x=n.b[0],y=old.b[0]
+     const changed=[x.v!==y.v,n.d!==old.d,x.done!==y.done||x.at!==y.at]
+     n.clocks=changed.map((yes,i)=>yes?n.ts:clocks(old)[i])
+    }else delete n.clocks
+   }
    before.delete(n.id)
   }
   const removed=[...before.values()].map(n=>n.deleted?n:{id:n.id,created:n.created,deleted:true,ts:Math.max(now,n.ts+1)})
-  rows=merge(structuredClone(notes),removed,readLocal())
-  revision++
-  writeLocal(rows)
-  label('')
+  const cached=readLocal()
+  const next=merge(structuredClone(notes),removed,cached)
+  // Never silently accept a stale edit from another tab.
+  const baseline=new Map(rows.map(n=>[n.id,n.ts]))
+  const changed=new Set([...notes,...removed].filter(n=>n.ts!==baseline.get(n.id)).map(n=>n.id))
+  if(cached.some(n=>changed.has(n.id)&&n.ts!==baseline.get(n.id)))throw Error('stale')
+  const visible=structuredClone(next.filter(n=>!n.deleted))
+  const previous=localStorage.getItem(marker())
+  const token=id()
+  localStorage.setItem(marker(),token)
+  try{writeLocal(next)}catch(e){
+   if(localStorage.getItem(marker())===token){
+    if(previous)localStorage.setItem(marker(),previous)
+    else localStorage.removeItem(marker())
+   }
+   throw e
+  }
+  rows=next;notes=visible;revision++
+  if(!navigator.onLine||uid!==account)label(waiting)
+  else setTimeout(()=>{if(uid&&localStorage.getItem(marker())===token&&!status)label(waiting)},2500)
   queue()
  }
  async function pack(data){
@@ -176,9 +235,9 @@ const journal=(()=>{
  function queue(){clearTimeout(timer);timer=setTimeout(sync,550)}
  async function sync(){
   if(!uid||uid!==account||running||editor.open||loading||locked)return
-  if(!navigator.onLine)return
+  if(!navigator.onLine){if(pending())label(waiting);return}
 
-  const owner=uid,version=revision
+  const owner=uid,version=revision,token=localStorage.getItem(marker())
   const stale=()=>owner!==uid||owner!==account||version!==revision||editor.open
   running=true
   try{
@@ -222,11 +281,18 @@ const journal=(()=>{
     if(stale())return
     const check=await api.get()
     if(check.$id!==owner||check.prefs.ritm_v1!==prefs.ritm_v1){queue();return}
+    // Reconcile nearby writes from another device while this client is still open.
+    if(changed)setTimeout(()=>{if(!stale()&&!document.hidden)sync()},1800)
    }
-   if(!stale())label('')
+   if(!stale()){
+    if(token===localStorage.getItem(marker())){
+     if(token)localStorage.removeItem(marker())
+     label('')
+    }else queue()
+   }
   }catch(e){
    if(!stale()&&e.message==='key'){lock();return}
-   if(!stale())label(e.message==='limit'?'Облако заполнено · Сохрани копию записей':e.code===401||e.message==='session'?'Войди заново для синхронизации':'Нет синхронизации · Записи на устройстве')
+   if(!stale())label(e.message==='limit'?'Облако заполнено. Изменения остались на устройстве. Не удаляй приложение.':e.code===401||e.message==='session'?'Войди заново для синхронизации':'Нет синхронизации · Записи на устройстве')
   }finally{running=false;if(version!==revision)queue()}
  }
  function connect(client,user){
@@ -248,18 +314,35 @@ const journal=(()=>{
     existing.splice(i,1)
     return false
    })
-   notes.unshift(...add);saveLocal()
+   if(!commitEdit(()=>notes.unshift(...add)))return
    localStorage.removeItem('ritm1');render()
   }catch{alert('Не удалось завершить перенос. Сохрани резервную копию.')}
  }
+ function retry(){
+  if(!navigator.onLine){label('Нет сети. Повторим автоматически при подключении.');return}
+  if(!account||status.startsWith('Войди')){
+   document.querySelector('#profile').showModal()
+   return window.retryAccount?.()
+  }
+  if(!running){label('Проверяем синхронизацию…');sync()}
+ }
  function paint(){
+  showStatus()
   const hint=document.querySelector('#syncHint')
   if(hint)hint.textContent=uid?status:'Без входа записи остаются только на устройстве.'
  }
  try{switchTo(localStorage.getItem(active)||'')}catch{warning='Не удалось открыть локальную копию';render()}
  window.addEventListener('online',()=>account?sync():window.retryAccount?.())
- window.addEventListener('offline',()=>{if(uid)label('')})
- window.addEventListener('storage',e=>{if((e.key===active&&(e.newValue||'')!==uid)||(uid&&e.key===storage()&&encrypted(e.newValue)!==encrypted(e.oldValue)))location.reload()})
+ window.addEventListener('offline',()=>{if(pending()&&!locked)label(waiting)})
+ window.addEventListener('storage',e=>{
+  if((e.key===active&&(e.newValue||'')!==uid)||(uid&&e.key===storage()&&encrypted(e.newValue)!==encrypted(e.oldValue))){
+   location.reload();return
+  }
+  if(e.key===storage()){
+   if(uid)queue()
+   else if(!editor.open)location.reload()
+  }
+ })
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
  editor.addEventListener('close',queue)
  setInterval(()=>{if(!document.hidden)sync()},30000)
@@ -302,7 +385,7 @@ const journal=(()=>{
    return await api.updatePrefs({prefs})
   }finally{running=false;queue()}
  }
- return {change,get locked(){return locked},get protected(){return locked||!!secret},
+ return {change,retry,pending,get locked(){return locked},get protected(){return locked||!!secret},
   approve:code=>vault.approve(secret,code),get recovery(){return secret?vault.format(secret):''},
   setDigest,saveLocal,connect,sync,paint,importGuest}
 })()

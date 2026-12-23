@@ -1,0 +1,102 @@
+"""Run with python protection.py /path/to/ritm-pages (Playwright + Chromium). Synthetic data only."""
+import sys, tempfile, shutil, threading, functools, json, gzip, base64, random, string
+from pathlib import Path
+from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
+from playwright.sync_api import sync_playwright
+class Handler(SimpleHTTPRequestHandler):
+ def log_message(self,*a): pass
+with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
+ for f in Path(sys.argv[1]).iterdir():
+  if f.is_file() and f.name!='sdk.js':shutil.copy(f,td)
+ Path(td,'sdk.js').write_text("""window.RitmSDK={Client:class{setEndpoint(){return this}setProject(){return this}},Account:class{
+ async get(){if(!navigator.onLine)throw Error('offline');if(window.guestOnly)throw {code:401};return {$id:'demo',email:'demo@example.org',name:'Demo',prefs:await cloudRead()}}
+ async updatePrefs({prefs}){if(window.cloudFails)throw Error("offline");if(window.pauseWrite){window.pendingWrite=true;await new Promise(r=>window.release=r)}await cloudSave(prefs);return {$id:'demo',prefs}}
+ async deleteSession(){window.guestOnly=true}
+ }}""")
+ srv=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Handler,directory=td))
+ threading.Thread(target=srv.serve_forever,daemon=True).start()
+ url='http://127.0.0.1:%s/'%srv.server_port
+ b=pw.chromium.launch(executable_path=shutil.which('chromium'))
+ def page(store):
+  t=b.new_page(viewport={'width':375,'height':750},has_touch=True)
+  t.set_default_timeout(5000)
+  t.expose_function('cloudRead',lambda:store)
+  def save(data):store.clear();store.update(data)
+  t.expose_function('cloudSave',save)
+  t.goto(url);t.wait_for_function("document.querySelector('.guest').textContent==='Demo'")
+  t.wait_for_function('!!navigator.serviceWorker.controller')
+  t.wait_for_timeout(100)
+  return t
+ def add(t,v):
+  t.click('#plus');t.fill('#entry',v);t.click('#form header button:last-child')
+ def read(s):return json.loads(gzip.decompress(base64.b64decode(s['ritm_v1'])))
+ def quota(a):
+  a.evaluate("""()=>{window.blockSave=true;const original=Storage.prototype.setItem
+   Storage.prototype.setItem=function(k,v){
+    if(window.blockSave&&['ritm.user.demo','ritm1'].includes(k))throw new DOMException('quota','QuotaExceededError')
+    return original.call(this,k,v)
+   }}""")
+ def enable(a):
+  a.click('.guest');a.click('#security summary');a.click('[data-action=start]');key=a.input_value('#vaultPanel textarea')
+  a.click('[data-action=confirm]');a.fill('#vaultPanel input',key);a.click('[data-action=enable]')
+  a.wait_for_selector('[data-action=reveal]');a.click('#leave')
+ def synced(a):
+  a.wait_for_function('!journal.pending()')
+ for mode in ('plain','protected','guest'):
+  s={};a=page(s)
+  a.on('dialog',lambda dialog:dialog.accept())
+  if mode=='protected':enable(a)
+  if mode=='guest':
+   a.click('.guest');a.click('#logout');a.wait_for_function("!localStorage.getItem('ritm.active')");a.click('#leave')
+  quota(a)
+  add(a,'one')
+  assert a.is_visible('#editor') and a.is_visible('#saveError') and a.input_value('#entry')=='one'
+  assert a.evaluate('notes.length')==0
+  a.evaluate('blockSave=false');a.click('#form header button:last-child')
+  assert a.evaluate('notes.length')==1
+  synced(a)
+  a.evaluate('blockSave=true');a.click('.task input')
+  assert not a.is_checked('.task input') and a.is_visible('#warning')
+  a.click('.task button');a.fill('#entry','new');a.click('#form header button:last-child')
+  assert a.is_visible('#saveError') and a.evaluate('notes[0].b[0].v')=='one'
+  a.click('#removeNote')
+  assert a.is_visible('#saveError') and a.evaluate('notes.length')==1
+  a.evaluate('blockSave=false');a.click('#form header button:last-child')
+  assert a.evaluate('notes[0].b[0].v')=='new'
+  synced(a)
+  print(mode,'save/edit/delete/toggle rollback and retry OK')
+  if mode!='guest':
+   a.evaluate('window.cloudFails=true');add(a,'two')
+   a.wait_for_function("document.querySelector('#localStatus').textContent.includes('Нет синхронизации')")
+   assert a.evaluate('journal.pending()')
+   a.evaluate('window.cloudFails=false');a.click('#syncNotice button');synced(a)
+   assert not a.is_visible('#syncNotice')
+   a.context.set_offline(True);add(a,'three');assert a.is_visible('#syncNotice')
+   a.reload();a.wait_for_selector('text=three');assert a.is_visible('#syncNotice')
+   a.context.set_offline(False);synced(a)
+   assert not a.is_visible('#syncNotice')
+   if mode=='protected':assert 'three' not in str(s) and a.evaluate("localStorage['ritm.user.demo'].startsWith('E1.')")
+   else:assert len(read(s))==3
+   print(mode,'cloud failure / manual retry / offline restart / automatic recovery OK')
+  a.close()
+ for reverse in [False,True]:
+  s={};a=page(s);add(a,'original');synced(a);c=page(s)
+  for t in (a,c):t.context.set_offline(True)
+  a.click('.task input')
+  c.click('.task button');c.fill('#entry','renamed');c.fill('#ritmDateField',c.evaluate('shift(today,1)'));c.click('#form header button:last-child')
+  for t in ((c,a) if reverse else (a,c)):
+   t.context.set_offline(False);synced(t)
+  r=read(s)
+  assert len(r)==1 and r[0]['b'][0]['done'] and r[0]['b'][0]['v']=='renamed' and r[0]['d']==c.evaluate('shift(today,1)')
+  print('merge completion, text, date OK',reverse)
+  a.close();c.close()
+ s={};a=page(s);c=page(s)
+ for t,v in ((a,'A'),(c,'B')):
+  t.evaluate('window.pauseWrite=true');add(t,v);t.wait_for_function('window.pendingWrite')
+ for t in (a,c):
+  t.evaluate('window.pauseWrite=false;release()');synced(t)
+ a.wait_for_function('notes.length===2')
+ a.wait_for_function("""async()=>{const p=await cloudRead();const stream=new Blob([Uint8Array.from(atob(p.ritm_v1),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'));return (await new Response(stream).json()).length===2}""")
+ assert len(read(s))==2
+ print('concurrent adds with both clients kept open OK')
+ b.close();srv.shutdown()

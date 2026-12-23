@@ -82,6 +82,13 @@ dialog input,textarea{font-size:max(var(--size),16px)}
 .festive:not(.noLights) .dateRow h1{font-size:clamp(23px,8.35vw,34px);line-height:1.4}
 .festive:not(.noLights) .dateRow.month h1{font-size:clamp(20px,calc(9vw - 8px),34px)}
 .dateRow>div{flex:none}
+#saveError:empty,#syncNotice[hidden]{display:none}
+#saveError,#syncNotice{border-radius:13px;background:var(--field);color:var(--muted);padding:10px 13px;font-size:14px;margin:10px 0}
+#saveError{border-left:3px solid #ed9257;color:inherit}
+#syncNotice{display:flex;align-items:center;gap:8px;justify-content:space-between;border:1px solid var(--line);position:sticky;top:4px;z-index:1}
+#syncNotice button{flex:none;padding:7px 2px;color:var(--ink);font-weight:600}
+#syncNotice small{color:inherit}
+nav{z-index:2}
 </style>
 <svg id="lights" aria-hidden="true" viewBox="0 0 390 38" preserveAspectRatio="none">
  <defs>
@@ -128,13 +135,13 @@ dialog input,textarea{font-size:max(var(--size),16px)}
  <path d="M379.17 5.7V9.7" stroke="currentColor"/><use href="#ball" x="379.17" y="14.7" color="#87ce96"/>
  <use href="#bead" x="390.0" y="2.0" class="gold"/>
 </svg>
-<main id="app"></main><small id="localStatus" role="alert" style="color:orange"></small><details hidden style="padding:12px 20px;color:#a1a4ac;font-size:14px"><summary>Резервная копия</summary><p>Файл содержит личные записи. Храни его у себя.</p><button class=on id=exportData>Сохранить копию</button><button onclick="document.getElementById('backup').click()">Импортировать</button><input hidden type=file id=backup accept=".json,application/json"></details><div style="height:calc(120px + env(safe-area-inset-bottom))" id=spacer></div><nav><button onclick="go(0)">День</button><button onclick="go(1)">Календарь</button><button onclick="go(2)">Все дела</button><button id="mic" aria-label="Создать голосом"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button><button id="plus" aria-label="Новая заметка" onclick="edit()"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button></nav>
+<main id="app"></main><details hidden style="padding:12px 20px;color:#a1a4ac;font-size:14px"><summary>Резервная копия</summary><p>Файл содержит личные записи. Храни его у себя.</p><button class=on id=exportData>Сохранить копию</button><button onclick="document.getElementById('backup').click()">Импортировать</button><input hidden type=file id=backup accept=".json,application/json"></details><div style="height:calc(120px + env(safe-area-inset-bottom))" id=spacer></div><nav><button onclick="go(0)">День</button><button onclick="go(1)">Календарь</button><button onclick="go(2)">Все дела</button><button id="mic" aria-label="Создать голосом"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button><button id="plus" aria-label="Новая заметка" onclick="edit()"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button></nav>
 <dialog id="profile" aria-labelledby="guestHeading">
 <h3 id="guestHeading">Гостевой режим</h3>
 <p>Можно пользоваться без регистрации. Записи хранятся только на этом устройстве. Для синхронизации между устройствами понадобится вход в аккаунт.</p>
 <small>Вход пока недоступен. Перед удалением приложения сохрани копию записей.</small>
 <form method="dialog"><button class="active">Продолжить без входа</button><button class="on" onclick="document.querySelector('details').hidden=false;document.querySelector('details').open=true;document.querySelector('details').scrollIntoView()">Перенос записей</button></form>
-</dialog><dialog id="editor"><form id="form"><header><button type=button onclick="editor.close()">Отмена</button><button>Готово</button></header><div id="speechPanel" hidden><small id="speechHint" role="status"></small><button type="button" class="on" id="parseSpeech">Определить дату из текста</button></div><input type=date required id="ritmDateField"><textarea id=entry placeholder="Что нужно сделать?" rows=3 required></textarea><button type=button class=danger id="removeNote">Удалить запись</button></form></dialog>
+</dialog><dialog id="editor"><form id="form"><header><button type=button onclick="editor.close()">Отмена</button><button>Готово</button></header><div id="saveError" role="alert"></div><div id="speechPanel" hidden><small id="speechHint" role="status"></small><button type="button" class="on" id="parseSpeech">Определить дату из текста</button></div><input type=date required id="ritmDateField"><textarea id=entry placeholder="Что нужно сделать?" rows=3 required></textarea><button type=button class=danger id="removeNote">Удалить запись</button></form></dialog>
 <script>
 const key=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(x=>String(x).padStart(2,'0')).join('-'), date=s=>new Date(s+'T12:00:00'), shift=(s,n)=>{let d=date(s);d.setDate(d.getDate()+n);return key(d)},fmt=(s,opt={day:'numeric',month:'long'})=>date(s).toLocaleDateString('ru',opt),esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 let today=key(new Date()),day=today,page=0,idx,warning='',notes=[]
@@ -143,11 +150,28 @@ for(const n of notes){
  if(!n.b.length)n.b.push({v:n.t})
  for(const x of n.b)x.done ??= false
 }
-function save(){try{journal.saveLocal()}catch{warning='Изменения не сохранены'}render()}
+// Stage edits outside the live journal. Only update the view after durable storage succeeds.
+function commitEdit(change){
+ const previous=notes
+ try{
+  notes=structuredClone(previous)
+  change()
+  journal.saveLocal()
+ }catch(err){
+  notes=previous
+  const message=err.message==='stale'?'Записи изменились в другой вкладке. Скопируй текст и обнови страницу.':
+   'Не удалось сохранить на устройстве. Проверь свободное место и доступ к хранилищу.'
+  if(editor.open)document.getElementById('saveError').textContent=message+' Можно повторить попытку.'
+  else{warning=message;render()}
+  return false
+ }
+ warning=''
+ return true
+}
 function go(p){page=p;render();scrollTo(0,0)}
 function move(n){if(page===1){let d=date(day);d.setDate(1);d.setMonth(d.getMonth()+n);day=key(d)}else day=shift(day,n*7);render()}
 function tasksDay(d){return d<today?today:d}
-function toggle(i,j){let b=notes[i].b[j];b.done=!b.done;b.at=b.done?(page===2?tasksDay(notes[i].d):day):null;save()}
+function toggle(i,j){if(commitEdit(()=>{let b=notes[i].b[j];b.done=!b.done;b.at=b.done?(page===2?tasksDay(notes[i].d):day):null}))render()}
 const santa=`<svg class="santa" aria-hidden="true" viewBox="0 0 36 24">
  <path fill="#d63738" d="M3 16Q4 3 16 1Q25-1 34 14L10 19L10 10Z"/>
  <path fill="#ff544c" d="M6 10Q15-7 30 10L13 14Q16 3 6 10"/>
@@ -174,7 +198,7 @@ function line(x,i,j){
 return '<div class="task">'+'<input type=checkbox aria-label="Выполнено" '+(x.done?'checked':'')+' onchange="toggle('+i+','+j+')"><button onclick="edit('+i+','+j+')">'+esc(x.v)+'</button></div>'
 }
 let group=a=>a.map(x=>'<article class="compact">'+line(x,x.i,x.j)+'</article>').join('')
-let html='<header><b><i class="emblem"><img src="./pencil-180.png" width=26 style="vertical-align:middle;border-radius:7px">'+santa+'</i> РИТМ ЖИЗНИ</b><div class=row><button onclick="day=today;go(0)">Сегодня</button><button class=guest onclick="document.getElementById(&quot;profile&quot;).showModal()">Гость</button></div></header><div id=warning>'+warning+'</div>'
+let html='<header><b><i class="emblem"><img src="./pencil-180.png" width=26 style="vertical-align:middle;border-radius:7px">'+santa+'</i> РИТМ ЖИЗНИ</b><div class=row><button onclick="day=today;go(0)">Сегодня</button><button class=guest onclick="document.getElementById(&quot;profile&quot;).showModal()">Гость</button></div></header><div id=syncNotice hidden><small id=localStatus role=status></small><button type=button onclick="journal.retry()">Повторить</button></div><div id=warning>'+warning+'</div>'
 if(window.ritmLocked){
  html+='<article><h3>Записи заблокированы</h3><button class="on" onclick="document.querySelector(\'#profile\').showModal();document.querySelector(\'#security\').open=true">Открыть безопасность</button></article>'
 }else if(page===2){
@@ -196,6 +220,7 @@ if(count)html+='<aside>Выполнено</aside><article class="compact">'+a.fi
 app.innerHTML=html;window.paintAccount?.()}
 let part
 function edit(i,j){
+ document.getElementById('saveError').textContent=''
  idx=i;part=j
  let n=notes[i],x=n?.b[j]
  ritmDateField.value=n?.d??(page===2?today:day)
@@ -213,18 +238,23 @@ form.onsubmit=e=>{
  e.preventDefault()
  let v=entry.value.trim(),d=ritmDateField.value,n=notes[idx],old=n?.b[part]
  if(!v)return entry.focus()
- let x={...old,v,done:old?.done??false}
- if(n&&n.d===d){
-  if(n.b.length)n.b[part]=x
-  else n.b.push(x)
- }else{
-  if(n)discardRow()
-  notes.unshift({d,t:'',b:[x]})
-  if(page!==2){day=d;page=0}
- }
- editor.close();save()
+ const moved=!n||n.d!==d
+ if(!commitEdit(()=>{
+  const x={...old,v,done:old?.done??false}
+  if(n&&(!moved||n.b.length===1)){
+   notes[idx].d=d
+   notes[idx].b[part]=x
+  }else{
+   if(n)discardRow()
+   notes.unshift({d,t:'',b:[x]})
+  }
+ }))return
+ if(moved&&page!==2){day=d;page=0}
+ editor.close();render()
 }
-removeNote.onclick=()=>{if(confirm('Удалить эту запись?')){discardRow();editor.close();save()}}
+removeNote.onclick=()=>{
+ if(confirm('Удалить эту запись?')&&commitEdit(discardRow)){editor.close();render()}
+}
 function refresh(){let now=key(new Date());if(now!==today){if(day===today)day=now;today=now;render()}}
 setInterval(refresh,15000);document.addEventListener('visibilitychange',refresh);render()
 

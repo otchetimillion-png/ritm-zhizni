@@ -112,7 +112,10 @@
   }finally{busy=false;dialog.querySelectorAll('[role=textbox]').forEach(el=>el.inert=false);controls.forEach(el=>el.disabled=false);lockSchedule()}
  }
  async function restore(){
-  try{user=await api.get()}catch(e){if(e.code!==401)throw e;user=null}
+  let restored
+  try{restored=await api.get()}catch(e){if(e.code!==401)throw e;restored=null}
+  if(editor.open)await new Promise(resolve=>editor.addEventListener('close',resolve,{once:true}))
+  user=restored
   checked=true;token='';journal.connect(api,user);show()
  }
  login.onsubmit=e=>{e.preventDefault();run(async()=>{
@@ -132,6 +135,7 @@
  })}
  find('#verify [type=button]').onclick=()=>{token='';verify.reset();msg.textContent='';show()}
  find('#logout').onclick=()=>run(async()=>{
+  if(journal.pending()&&!confirm('Синхронизация ещё не подтверждена. Изменения могут остаться только на этом устройстве. Всё равно выйти?'))return ''
   if(journal.protected&&!journal.locked&&!confirm('После выхода понадобится резервный ключ или другое доверенное устройство. Выйти?'))return ''
   if(supported)await unsubscribeLocal()
   try{await api.deleteSession({sessionId:'current'})}catch(e){if(e.code!==401)throw e}
@@ -234,6 +238,7 @@
  am.onchange=pm.onchange=()=>configure(false,true)
  // Newest first. Continue sequential integer versions.
  const releases=[
+  ['35','2026-12-23','При ошибке сохранения текст остаётся в редакторе. Добавили повтор синхронизации и раздельное сохранение текста, даты и галочки.'],
   ['34','2026-12-23','Обновили гирлянду, добавили шапку на эмблему и ёлку рядом с датой.'],
   ['33','2026-12-23','Добавили новогоднюю гирлянду с 15 декабря по 10 января. Её можно выключить в «Оформлении».'],
   ['32','2026-12-23','Вернули сводки при шифровании. Устройство считает дела и делится только числами по датам.'],
