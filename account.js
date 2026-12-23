@@ -7,6 +7,8 @@
  let user=null,token='',busy=false,checked=false
  dialog.innerHTML=`
  <h3 id="guestHeading" tabindex="-1" autofocus>Вход по почте</h3>
+ <button id="editName" type="button" aria-label="Изменить имя"><span></span>
+ <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#cdf18b" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 16 16.5 3.5a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></svg></button>
  <p id="info"></p>
  <form id="login" autocomplete="off">
  <label>Электронная почта<input type="email" required autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="254"></label>
@@ -18,8 +20,6 @@
  <button type="button" class="on">Изменить почту или запросить новый код</button>
  </form>
  <form id="person" autocomplete="off" hidden>
- <button id="editName" type="button" aria-label="Изменить имя"><span></span>
- <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#cdf18b" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M4 16 16.5 3.5a2.83 2.83 0 0 1 4 4L8 20l-5 1zM14 6l4 4"/></svg></button>
  <div id="nameFields" hidden>
  <label>Имя<input required autocomplete="off" spellcheck="false" maxlength="80"></label>
  <button id="saveName" class="active" hidden>Сохранить имя</button>
@@ -66,13 +66,15 @@
   const name=user?.name?.trim()||''
   editName.querySelector('span').textContent=name||'Указать имя'
   editName.setAttribute('aria-label',name?'Изменить имя, '+name:'Указать имя')
-  editName.hidden=false
+  editName.hidden=!user
+  find("#guestHeading").hidden=!!user
   fields.hidden=true
   input(person).value=name
   saveName.hidden=true
  }
  editName.onclick=()=>{
   editName.hidden=true
+  find("#guestHeading").hidden=false
   fields.hidden=false
   input(person).focus()
  }
