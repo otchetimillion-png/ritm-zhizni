@@ -98,6 +98,10 @@ const journal=(()=>{
      delete prefs.ritm_off
     }else{
      delete prefs.ritm_secure
+     if(prefs.ritm_digest){
+      const {device,am,pm,zone,sub}=prefs.ritm_digest
+      prefs.ritm_digest={device,am,pm,zone,sub}
+     }
      prefs.ritm_off=vault.seal(k,'disable:'+owner,'confirmed')
     }
     checkSize(prefs)
@@ -200,8 +204,13 @@ const journal=(()=>{
    if(json!==JSON.stringify(rows)){
     writeLocal(combined);rows=combined;draw()
    }
-   if(json!==JSON.stringify(remote)){
-    const prefs={...me.prefs,ritm_v1:await encode(combined,secret)}
+   const changed=json!==JSON.stringify(remote)
+   const cfg=me.prefs.ritm_digest
+   window.refreshDigest?.(owner,cfg)
+   const share=secret&&authorized(cfg)
+   if(changed||(share&&cfg.revision!==s.split('.')[1])){
+    const prefs={...me.prefs,ritm_v1:changed?await encode(combined,secret):s}
+    if(share)prefs.ritm_digest=counters(cfg,prefs.ritm_v1,combined)
     if(stale())return
     if(new Blob([JSON.stringify(prefs)]).size>64000)throw Error('limit')
     const latest=await api.get()
@@ -254,6 +263,24 @@ const journal=(()=>{
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
  editor.addEventListener('close',queue)
  setInterval(()=>{if(!document.hidden)sync()},30000)
+ // Only share aggregates for a subscription authorized on an unlocked device.
+ function consent(cfg){return JSON.stringify([cfg.device,cfg.zone,cfg.sub.endpoint])}
+ function counters(cfg,s,data){
+  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:cfg.zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]))
+  const day=[parts.year,parts.month,parts.day].join('-')
+  const days=new Map()
+  for(const n of data)if(!n.deleted)for(const x of n.b){
+   const date=x.done?(x.at||n.d):(n.d<day?day:n.d)
+   if(typeof date!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(date)||date<day)continue
+   if(!days.has(date))days.set(date,[date,0,0])
+   days.get(date)[x.done?2:1]++
+  }
+  return {...cfg,revision:s.split('.')[1],counts:[...days.values()].sort(([a],[b])=>a.localeCompare(b))}
+ }
+ function authorized(cfg){
+  try{return !!cfg?.consent&&vault.open(secret,'digest:'+uid,cfg.consent)===consent(cfg)}
+  catch{return false}
+ }
  async function setDigest(cfg){
   for(let i=0;running&&i<100;i++)await new Promise(r=>setTimeout(r,100))
   if(running||!uid||account!==uid)throw Error("busy")
@@ -261,9 +288,13 @@ const journal=(()=>{
   try{
    const me=await api.get()
    if(me.$id!==uid)throw Error("session")
-   if(me.prefs.ritm_secure||encrypted(me.prefs.ritm_v1)||locked||secret)throw Error('protected')
+   if(locked||!!secret!==encrypted(me.prefs.ritm_v1)||(!secret&&me.prefs.ritm_secure))throw Error('protected')
    const prefs={...me.prefs}
-   if(cfg)prefs.ritm_digest=cfg
+   if(cfg&&secret){
+    const data=await decode(prefs.ritm_v1,secret)
+    cfg.consent=vault.seal(secret,'digest:'+uid,consent(cfg))
+    prefs.ritm_digest=counters(cfg,prefs.ritm_v1,data)
+   }else if(cfg)prefs.ritm_digest=cfg
    else delete prefs.ritm_digest
    if(new Blob([JSON.stringify(prefs)]).size>64000)throw Error("limit")
    const latest=await api.get()

@@ -151,6 +151,7 @@
  <form id="schedule">
  <label class="row">На этом устройстве<input type="checkbox" aria-label="Уведомления на этом устройстве"></label>
  <small>В пустые дни уведомлений нет.</small>
+ <small id="digestPrivacy" hidden>Для сводок сервер получит даты и количество дел. Текст останется зашифрованным.</small>
  <label class="row"><span></span><select>${choices}</select></label>
  <label class="row"><span></span><select>${choices}</select></label>
  </form><p role="status"></p>`
@@ -172,7 +173,7 @@
   }
  }
  function displaySchedule(){
-  digest.hidden=!user
+  digest.hidden=!user||journal.locked
   const cfg=user?.prefs.ritm_digest
   toggleDigest.checked=cfg?.device===device
   am.value=cfg?.am||'09'
@@ -181,6 +182,12 @@
   info.textContent=!supported?'На iPhone открой приложение с экрана «Домой» (iOS 16.4 или новее).':''
   if(supported&&toggleDigest.checked&&am.value===pm.value)info.textContent='При совпадении времени придёт одна сводка.'
   lockSchedule()
+ }
+ window.refreshDigest=(owner,cfg)=>{
+  if(busy||user?.$id!==owner||JSON.stringify(user.prefs.ritm_digest)===JSON.stringify(cfg))return
+  const previous=user.prefs.ritm_digest
+  user.prefs.ritm_digest=cfg
+  if(['device','am','pm'].some(k=>previous?.[k]!==cfg?.[k]))displaySchedule()
  }
  function lockSchedule(){
   toggleDigest.disabled=busy||!supported
@@ -209,7 +216,7 @@
     const reg=await navigator.serviceWorker.ready
     await reg.showNotification('Ритм жизни',{body:'Сводки включены на '+am.selectedOptions[0].text+' и '+pm.selectedOptions[0].text+'.',icon:'./bell-192.png',tag:'ritm-test'})
    }
-  }catch{info.textContent='Не удалось завершить настройку. Проверь интернет, разрешения и повтори.'}
+  }catch(e){info.textContent=e.message==='limit'?'В облаке недостаточно места для сводок.':'Не удалось завершить настройку. Проверь интернет, разрешения и повтори.'}
   finally{
    busy=false
    const message=info.textContent
@@ -227,6 +234,7 @@
  am.onchange=pm.onchange=()=>configure(false,true)
  // Newest first. Continue sequential integer versions.
  const releases=[
+  ['32','2026-12-23','Вернули сводки при шифровании. Устройство считает дела и делится только числами по датам.'],
   ['31','2026-12-23','Выделили поля ввода ключа и кодов в разделе «Безопасность».'],
   ['30','2026-12-23','Добавили добровольное сквозное шифрование записей и восстановление доступа.'],
   ['29','2026-12-23','Добавили полную историю обновлений.'],
@@ -305,7 +313,8 @@
  function securityView(){
   generation++;candidate=null;pair=null
   state=journal.locked?'locked':journal.protected?'on':'off'
-  digest.hidden=!user||journal.protected
+  digest.hidden=!user||journal.locked
+  find('#digestPrivacy').hidden=!journal.protected
   find('#rhythm').hidden=journal.locked
   find('#securityState').textContent={locked:'Заблокировано',on:'Включено',off:''}[state]
   panel.innerHTML=state==='locked'?`
@@ -314,13 +323,13 @@
    <button class="active" data-action="unlock">Разблокировать</button>
    <button class="on" data-action="request">Через другое устройство</button>`:
    state==='on'?`<strong>Сквозное шифрование включено</strong>
-   <p>Ключ сохранён на этом устройстве. После выхода потребуется повторная разблокировка. Сводки недоступны.</p>
+   <p>Ключ сохранён на этом устройстве. После выхода потребуется повторная разблокировка.</p>
    <button class="on" data-action="reveal">Показать резервный ключ</button>
    <button class="on" data-action="approve">Подключить устройство</button>
    <button class="danger" data-action="disable">Отключить шифрование</button>`:
    `<strong>Сквозное шифрование</strong>
    <p>Сейчас администратор сервера технически может прочитать записи. Защита зашифрует текущие и новые записи до отправки. Почта и имя останутся видны. Старые резервные копии и данные на других устройствах могут сохраниться без защиты.</p>
-   <p>Сначала обнови приложение и синхронизируй записи на всех устройствах. Закрой остальные копии приложения. Сводки отключатся. Голосовой ввод может передавать речь сервису устройства.</p>
+   <p>Сначала обнови приложение и синхронизируй записи на всех устройствах. Закрой остальные копии приложения. После включения защиты заново поставь галочку в «Уведомлениях», если хочешь получать сводки. Голосовой ввод может передавать речь сервису устройства.</p>
    <button class="active" data-action="start">Настроить защиту</button>`
  }
  const output=`<textarea readonly rows="3" aria-label="Код для копирования" spellcheck="false"></textarea><button class="on" data-action="copy">Скопировать</button>`
@@ -388,7 +397,7 @@
  dialog.addEventListener('close',securityView)
  function updateProfile(){
   if(state!==(journal.locked?'locked':journal.protected?'on':'off'))securityView()
-  digest.hidden=!user||journal.protected
+  digest.hidden=!user||journal.locked
   menu.hidden=!user
   const created=user?.registration||user?.$createdAt
   find('#joined').textContent=created?'Дата регистрации — '+new Date(created).toLocaleDateString('ru-RU'):''
