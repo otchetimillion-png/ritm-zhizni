@@ -227,6 +227,7 @@
  am.onchange=pm.onchange=()=>configure(false,true)
  // Newest first. Continue sequential integer versions.
  const releases=[
+  ['31','2026-12-23','Выделили поля ввода ключа и кодов в разделе «Безопасность».'],
   ['30','2026-12-23','Добавили добровольное сквозное шифрование записей и восстановление доступа.'],
   ['29','2026-12-23','Добавили полную историю обновлений.'],
   ['28','2026-12-23','В профиле появились статистика, настройки оформления и кнопка для отправки ссылки друзьям.'],
@@ -309,7 +310,7 @@
   find('#securityState').textContent={locked:'Заблокировано',on:'Включено',off:''}[state]
   panel.innerHTML=state==='locked'?`
    <strong>Разблокируй записи</strong><p>Введи резервный ключ или подтверди доступ с другого устройства. Код из письма открывает только профиль.</p>
-   <label>Резервный ключ<input type="password" autocomplete="off" spellcheck="false" maxlength="128"></label>
+   <label>Резервный ключ<input type="password" placeholder="Вставь ключ сюда" autocomplete="off" spellcheck="false" maxlength="128"></label>
    <button class="active" data-action="unlock">Разблокировать</button>
    <button class="on" data-action="request">Через другое устройство</button>`:
    state==='on'?`<strong>Сквозное шифрование включено</strong>
@@ -324,7 +325,7 @@
  }
  const output=`<textarea readonly rows="3" aria-label="Код для копирования" spellcheck="false"></textarea><button class="on" data-action="copy">Скопировать</button>`
  const cancel='<button data-action="cancel">Назад</button>'
- const secretInput='<input type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="128">'
+ const secretInput='<input type="password" placeholder="Вставь ключ сюда" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="128">'
  function message(text){
   let el=panel.querySelector('[role=status]')
   if(!el){el=document.createElement('p');el.setAttribute('role','status');panel.append(el)}
@@ -348,7 +349,7 @@
     candidate=vault.random()
     return screen(`<strong>Сохрани резервный ключ</strong><p>Сохрани его отдельно, например в менеджере паролей. Не передавай его другим людям. Без ключа и доверенного устройства вернуть записи невозможно.</p>${output}<button class="active" data-action="confirm">Я сохранил ключ</button>`,vault.format(candidate))
    }
-   if(action==='confirm')return screen(`<label>Введи или вставь сохранённый ключ для проверки${secretInput}</label><button class="active" data-action="enable">Включить шифрование</button>`)
+   if(action==='confirm')return screen(`<label>Подтверди резервный ключ${secretInput}</label><button class="active" data-action="enable">Включить шифрование</button>`)
    if(action==='reveal')return screen('<strong>Резервный ключ</strong><p>Храни его отдельно от приложения. Любой, кто имеет доступ к разблокированному профилю, может увидеть ключ.</p>'+output,journal.recovery)
    if(action==='copy'){
     const box=panel.querySelector('textarea')
@@ -360,9 +361,9 @@
     const pending=await vault.request()
     if(serial!==generation)return
     pair=pending
-    return screen(`<p>Перенеси запрос на своё доверенное устройство. Там выбери «Безопасность» → «Подключить устройство». Оставь это окно открытым.</p>${output}<label>Ответ с доверенного устройства<textarea rows="2" maxlength="1024" spellcheck="false"></textarea></label><button class="active" data-action="accept">Разблокировать</button>`,pair.code)
+    return screen(`<p>Перенеси запрос на своё доверенное устройство. Там выбери «Безопасность» → «Подключить устройство». Оставь это окно открытым.</p>${output}<label>Ответ с доверенного устройства<textarea rows="2" placeholder="Вставь ответ сюда" maxlength="1024" spellcheck="false"></textarea></label><button class="active" data-action="accept">Разблокировать</button>`,pair.code)
    }
-   if(action==='approve')return screen(`<p>Вставь запрос только со своего нового устройства. Никогда не подтверждай запросы других людей. Ответ откроет доступ ко всем записям.</p><textarea aria-label="Запрос" rows="3" maxlength="1024" spellcheck="false"></textarea><button class="active" data-action="respond">Разрешить доступ</button>`)
+   if(action==='approve')return screen(`<p>Вставь запрос только со своего нового устройства. Никогда не подтверждай запросы других людей. Ответ откроет доступ ко всем записям.</p><textarea aria-label="Запрос" placeholder="Вставь запрос сюда" rows="3" maxlength="1024" spellcheck="false"></textarea><button class="active" data-action="respond">Разрешить доступ</button>`)
    if(action==='respond'){
     const code=await journal.approve(value)
     if(serial===generation)screen('<p>Вставь этот ответ на новом устройстве.</p>'+output,code)
