@@ -166,20 +166,16 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
  c.click('#rescueBody button.active');c.get_by_text('Проверь ключ, аккаунт',exact=False).wait_for()
  assert c.evaluate('notes.length')==0
  print('Guest has no access to account history or encrypted file OK')
- for secure in (False, True):
-  s={};a=page(s)
-  a.on('dialog',lambda dialog:dialog.accept())
-  add(a,'Секрет');add(a,'Удалённая')
-  a.locator('.task button').first.click();a.click('#removeNote');synced(a)
-  if secure:enable(a)
-  a.wait_for_timeout(900)
-  baseline=dict(s)
-  a.evaluate("""()=>{
+ # Install an isolated TablesDB mock after the v37 journal has been written.
+ def attach(t):
+  t.evaluate("""()=>{
    window.table=new Map()
    window.interrupt=true
+   window.logWrites=[]
    RitmSDK.Account.prototype.client={
     config:{endpoint:'https://mock.invalid/v1',project:'demo'},
     async call(method,url,headers,body){
+     if(window.failTable)throw Error('offline')
      if(method==='get'){
       const queries=body.queries.map(q=>JSON.parse(q))
       const size=queries.find(q=>q.method==='limit').values[0]
@@ -187,34 +183,63 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
       const ids=[...table.keys()].sort().filter(id=>id>cursor).slice(0,size)
       return {rows:ids.map(id=>structuredClone(table.get(id)))}
      }
-     if(method!=='post'||table.has(body.rowId))throw Error('overwrite')
-     table.set(body.rowId,{$id:body.rowId,$permissions:body.permissions,...body.data})
+     const id=body.rowId||url.pathname.split('/').pop()
+     if((method==='post')===table.has(id))throw Error('duplicate or missing')
+     table.set(id,{$id:id,$permissions:body.permissions,...body.data})
+     logWrites.push(method)
      if(interrupt){window.interrupt=false;throw Error('lost-response')}
     }
    }
   }""")
-  run="async()=>{try{return await journal.seedTable()}catch(e){return e.message}}"
-  assert a.evaluate(run)=='lost-response'
-  assert a.evaluate(run)==dict(created=1,verified=2)
-  assert a.evaluate(run)==dict(created=0,verified=2)
-  rows=a.evaluate('[...table.values()]')
-  assert len(rows)==2 and all(sorted(r['$permissions'])==sorted(f'{op}("user:demo")' for op in ('read','update','delete')) for r in rows)
-  if secure:assert all(r['payload'].startswith('E1.') and 'Секрет' not in r['payload'] for r in rows)
-  else:assert sum(bool(json.loads(r['payload'][3:]).get('deleted')) for r in rows)==1
-  a.evaluate('''()=>{const r=[...table.values()][0];window.saved=r.$permissions;r.$permissions=saved.map(x=>x.replace('demo','other'))}''')
-  assert a.evaluate(run)=='permissions'
-  a.evaluate('''()=>{[...table.values()][0].$permissions=saved}''')
-  a.evaluate("""[...table.values()][0].$permissions.push('read("any")')""")
-  assert a.evaluate(run)=='permissions'
-  a.evaluate("""()=>{const r=[...table.values()][0];r.$permissions.pop();r.payload='J2.{}'}""")
-  assert a.evaluate(run) in ('mismatch','key','format')
-  assert baseline==s
-  print('Table seed, resume, no duplicates, ACL and integrity guards OK',secure)
+ def verified(t):
+  t.wait_for_function("journal.mirrorStatus.includes('проверена')",timeout=9000)
+ for secure in (False,True):
+  s={};a=page(s)
+  a.on('dialog',lambda dialog:dialog.accept())
+  add(a,'Секрет');add(a,'Удалённая')
+  a.locator('.task button').first.click();a.click('#removeNote');synced(a)
+  if secure:enable(a)
+  a.wait_for_timeout(900)
+  baseline=dict(s)
+  attach(a)
+  a.evaluate('journal.sync()')
+  a.wait_for_function("journal.mirrorStatus.includes('отложен')")
+  assert not a.evaluate('journal.pending()') and a.evaluate('table.size')==1
+  assert s['ritm_v1']==baseline['ritm_v1']
+  assert ('ritm_bridge' in s)==(not secure)
+  # Reopen the synced journal on another client, carrying over the shared table.
+  c=page(s)
+  if secure:
+   key=a.evaluate('journal.recovery')
+   c.click('.guest')
+   if not c.is_visible('[data-action=unlock]'):c.click('#security summary')
+   c.fill('#vaultPanel input',key);c.click('[data-action=unlock]');c.wait_for_selector('[data-action=reveal]');c.click('#leave')
+  attach(c)
+  c.evaluate('items=>{window.interrupt=false;window.table=new Map(items)}',a.evaluate('[...table]'))
   a.close()
+  c.evaluate('journal.sync()');verified(c)
+  assert c.evaluate('logWrites')==['post']
+  rows=c.evaluate('[...table.values()]')
+  assert len(rows)==2 and all(sorted(r['$permissions'])==sorted(f'{op}("user:demo")' for op in ('read','update','delete')) for r in rows)
+  assert all(r['payload'].startswith('V2.') and 'Секрет' not in r['payload'] for r in rows)
+  c.click('.task input');synced(c);verified(c)
+  assert c.evaluate('logWrites')==['post','patch']
+  c.evaluate('journal.sync()')
+  assert c.evaluate('logWrites')==['post','patch']
+  if not secure:
+   enable(c);verified(c)
+   assert 'ritm_bridge' not in s and c.evaluate('table.size')==4
+   assert 'Секрет' not in str(s)
+  c.evaluate("window.failTable=true")
+  add(c,'Доступно');synced(c)
+  c.wait_for_function("journal.mirrorStatus.includes('отложен')")
+  assert c.evaluate('notes.length')==2 and not c.is_visible('#syncNotice')
+  print('Auto mirror, two clients, failure isolation, key transition and delta OK',secure)
+  c.close()
   # Use a full final page too, requiring a final empty response.
   a=page({})
   a.evaluate('''async secure=>{
-   const key=secure?vault.random():null
+   const key=vault.random()
    const records=Array.from({length:150},(_,i)=>({id:String(i),ts:200-i,created:200-i,d:today,t:'',b:[{v:'тест'.repeat(250),done:false}]}))
    const rows=new Map()
    const api={client:{config:{endpoint:'https://mock.invalid',project:'demo'},async call(method,url,h,b){
@@ -226,6 +251,12 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
    const run=()=>journalTable.seed(api,'demo',records,key,()=>{},merge)
    const result=await run()
    if(result.verified!==150||rows.size!==150||(await run()).created!==0)throw Error('pagination')
+   const first=[...rows.values()][0]
+   first.$permissions.push('read("any")')
+   if(await run().then(()=>false,e=>e.message)!=='permissions')throw Error('acl')
+   first.$permissions.pop()
+   first.payload='J2.{}'
+   if(await run().then(()=>false,e=>e.message)!=='format')throw Error('format')
   }''',secure)
   print('150 records over 64 KB, cursor pagination OK',secure)
   a.close()

@@ -238,6 +238,7 @@
  am.onchange=pm.onchange=()=>configure(false,true)
  // Newest first. Continue sequential integer versions.
  const releases=[
+  ['38','2026-12-23','Начали перенос записей в новую базу. Прежняя синхронизация продолжает работать.'],
   ['37','2026-12-23','В восстановлении записей перенесли работу с файлами в дополнительные настройки.'],
   ['36','2026-12-23','Добавили автоматические копии на устройстве, выборочное восстановление и сохранение в файл.'],
   ['35','2026-12-23','При ошибке сохранения текст остаётся в редакторе. Добавили повтор синхронизации и раздельное сохранение текста, даты и галочки.'],
@@ -308,7 +309,7 @@
  <button id="shareApp" type="button">${icon('M16 19V5m-5 5 5-5 5 5M11 15H8v10h16V15h-3')}Поделиться приложением</button>
  <small id="shareResult" role="status"></small>
  <details id="about"><summary>${icon('M25 16a9 9 0 1 1-18 0 9 9 0 1 1 18 0M16 15v6m0-10v.4')}О приложении</summary>
- <div class="inset"><strong>Ритм жизни · Версия ${releases[0][0]}</strong><small id="joined"></small>
+ <div class="inset"><strong>Ритм жизни · Версия ${releases[0][0]}</strong><small id="joined"></small><small id="mirrorStatus"></small>
  ${releases.slice(0,3).map(([v,,text])=>`<p>${v} · ${text}</p>`).join('')}
  <button id="openChanges" type="button" class="on">Вся история обновлений</button></div></details>`
  menu.querySelector('#openChanges').onclick=()=>{
@@ -418,6 +419,7 @@
   digest.hidden=!user||journal.locked
   menu.hidden=!user
   recoveryPlacement()
+  find('#mirrorStatus').textContent=journal.mirrorStatus||''
   const created=user?.registration||user?.$createdAt
   find('#joined').textContent=created?'Дата регистрации — '+new Date(created).toLocaleDateString('ru-RU'):''
   if(find('#rhythm').open)updateStats()

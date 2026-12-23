@@ -1,6 +1,7 @@
 // Each account has its own offline journal. Deleted IDs participate in merges.
 const journal=(()=>{
  const active='ritm.active',prefix='ritm.user.'
+ let mirrorJob=null,mirrorDone='',mirrorUntil=0,mirrorFailures=0,mirrorTimer,mirrorMessage=''
  let uid='',rows=[],status='',timer,running=false,revision=0
  const storage=()=>uid?prefix+uid:'ritm1'
  let guestSnapshot=null
@@ -66,6 +67,7 @@ const journal=(()=>{
   localStorage.setItem(storage(),k?vault.seal(k,'local:'+uid,json):json)
  }
  function lock(){
+  resetMirror()
   rescueUI.dismiss()
   locked=true;secret=null;rows=[];editor.close();draw()
   try{localStorage.setItem('ritm.lock.'+uid,'1')}catch{}
@@ -89,7 +91,10 @@ const journal=(()=>{
   return unpack(encrypted(s)?vault.open(k,'cloud:'+uid,s):s)
  }
  function checkSize(prefs){
-  if(new Blob([JSON.stringify(prefs)]).size>64000)throw Error('limit')
+  const tooLarge=()=>new Blob([JSON.stringify(prefs)]).size>64000
+  // Primary edits always take precedence over staging metadata.
+  if(prefs.ritm_bridge&&tooLarge())delete prefs.ritm_bridge
+  if(tooLarge())throw Error('limit')
  }
  async function change(mode,k){
   for(let i=0;running&&i<100;i++)await new Promise(r=>setTimeout(r,100))
@@ -124,6 +129,7 @@ const journal=(()=>{
    if(!unlocking){
     prefs.ritm_v1=await encode(data,next)
     if(enabling){
+     delete prefs.ritm_bridge
      prefs.ritm_secure=1
      delete prefs.ritm_digest
      delete prefs.ritm_off
@@ -152,6 +158,7 @@ const journal=(()=>{
    check()
    writeLocal(data,next)
    rescueUI.dismiss()
+   resetMirror()
    secret=next;rows=data;locked=false;revision++;label('');draw()
    await rescueUI.capture(notes)
    localStorage.removeItem('ritm.lock.'+owner)
@@ -161,6 +168,7 @@ const journal=(()=>{
  }
  function switchTo(next){
   if(next===uid)return
+  resetMirror()
   rescueUI.dismiss()
   const raw=localStorage.getItem(next?prefix+next:'ritm1')
   const data=encrypted(raw)?[]:JSON.parse(raw||'[]')
@@ -216,6 +224,7 @@ const journal=(()=>{
    throw e
   }
   rows=next;notes=visible;revision++
+  mirrorDone='';reportMirror('')
   if(!navigator.onLine||uid!==account)label(waiting)
   else setTimeout(()=>{if(uid&&localStorage.getItem(marker())===token&&!status)label(waiting)},2500)
   queue()
@@ -255,6 +264,7 @@ const journal=(()=>{
     await unpack(s)
     if(stale())return
     rescueUI.dismiss()
+    resetMirror()
     writeLocal(merge(rows,readLocal()),null);secret=null
     localStorage.removeItem('ritm.lock.'+owner)
     await vault.forget(owner)
@@ -273,27 +283,39 @@ const journal=(()=>{
    const cfg=me.prefs.ritm_digest
    window.refreshDigest?.(owner,cfg)
    const share=secret&&authorized(cfg)
-   if(changed||(share&&cfg.revision!==s.split('.')[1])){
+   let confirmed=me.prefs
+   const write=changed||(share&&cfg.revision!==s.split('.')[1])
+   // Plain accounts use a separate random staging key, never the recovery
+   // key. Remove it atomically with the switch to end-to-end encryption.
+   const setup=!!(combined.length&&!secret&&!me.prefs.ritm_bridge&&api.client&&typeof journalTable!=='undefined')
+   const retire=!!(secret&&me.prefs.ritm_bridge)
+   if(write||setup||retire){
     const prefs={...me.prefs,ritm_v1:changed?await encode(combined,secret):s}
+    if(retire)delete prefs.ritm_bridge
+    if(setup)prefs.ritm_bridge=vault.format(vault.random())
     if(share)prefs.ritm_digest=counters(cfg,prefs.ritm_v1,combined)
     if(stale())return
-    if(new Blob([JSON.stringify(prefs)]).size>64000)throw Error('limit')
-    const latest=await api.get()
-    if(stale())return
-    if(latest.$id!==owner)throw Error('session')
-    if(JSON.stringify(latest.prefs)!==JSON.stringify(me.prefs)){queue();return}
-    const result=await api.updatePrefs({prefs})
-    if(result.$id!==owner||result.prefs.ritm_v1!==prefs.ritm_v1)throw Error('write')
-    if(stale())return
-    const check=await api.get()
-    if(check.$id!==owner||check.prefs.ritm_v1!==prefs.ritm_v1){queue();return}
-    // Reconcile nearby writes from another device while this client is still open.
-    if(changed)setTimeout(()=>{if(!stale()&&!document.hidden)sync()},1800)
+    checkSize(prefs)
+    if(write||retire||prefs.ritm_bridge){
+     const latest=await api.get()
+     if(stale())return
+     if(latest.$id!==owner)throw Error('session')
+     if(JSON.stringify(latest.prefs)!==JSON.stringify(me.prefs)){queue();return}
+     const result=await api.updatePrefs({prefs})
+     if(result.$id!==owner||result.prefs.ritm_v1!==prefs.ritm_v1)throw Error('write')
+     if(stale())return
+     const check=await api.get()
+     if(check.$id!==owner||check.prefs.ritm_v1!==prefs.ritm_v1){queue();return}
+     confirmed=check.prefs
+     // Reconcile nearby writes from another device while this client is still open.
+     if(changed)setTimeout(()=>{if(!stale()&&!document.hidden)sync()},1800)
+    }
    }
    if(!stale()){
     if(token===localStorage.getItem(marker())){
      if(token)localStorage.removeItem(marker())
      label('')
+     mirror(owner,version,confirmed,combined)
     }else queue()
    }
   }catch(e){
@@ -386,41 +408,76 @@ const journal=(()=>{
     prefs.ritm_digest=counters(cfg,prefs.ritm_v1,data)
    }else if(cfg)prefs.ritm_digest=cfg
    else delete prefs.ritm_digest
-   if(new Blob([JSON.stringify(prefs)]).size>64000)throw Error("limit")
+   checkSize(prefs)
    const latest=await api.get()
    if(latest.$id!==uid||JSON.stringify(latest.prefs)!==JSON.stringify(me.prefs))throw Error("retry")
    return await api.updatePrefs({prefs})
   }finally{running=false;queue()}
  }
- // Explicit migration rehearsal. The existing sync path never calls this.
- async function seedTable(){
-  const owner=uid,version=revision
-  function guard(){
-   if(!owner||owner!==account||owner!==uid||version!==revision||loading||locked||
-      editor.open||pending()||localStorage.getItem(active)!==owner)throw Error('retry')
-  }
-  if(running)throw Error('busy')
-  guard()
-  running=true
-  try{
-   const me=await api.get()
-   guard()
-   const s=me.prefs.ritm_v1
-   if(me.$id!==owner||!!secret!==encrypted(s)||(!secret&&me.prefs.ritm_secure))throw Error('session')
-   const remote=await decode(s,secret)
-   function check(){
-    guard()
-    if(JSON.stringify(merge(rows,remote,readLocal()))!==JSON.stringify(remote))throw Error('retry')
-   }
-   check()
-   const result=await journalTable.seed(api,owner,remote,secret,guard,merge)
-   const latest=await api.get()
-   check()
-   if(latest.$id!==owner||latest.prefs.ritm_v1!==s||latest.prefs.ritm_secure!==me.prefs.ritm_secure)throw Error('retry')
-   return result
-  }finally{running=false;queue()}
+ // Copy only a profile snapshot that has completed normal synchronization.
+ // The mirror has its own lifecycle. It never keeps running=true, resets the
+ // primary pending flag, writes preferences or changes the live journal.
+ function reportMirror(message){
+  mirrorMessage=message
+  const el=document.querySelector('#mirrorStatus')
+  if(el)el.textContent=message
  }
- return {seedTable,change,retry,pending,
+ function resetMirror(){
+  clearTimeout(mirrorTimer)
+  mirrorJob=null;mirrorDone='';mirrorUntil=0;mirrorFailures=0
+  reportMirror('')
+ }
+ function mirror(owner,version,prefs,data){
+  if(!data.length||!prefs.ritm_v1||typeof journalTable==='undefined'||!api?.client)return
+  const source=prefs.ritm_v1
+  const protectedKey=secret
+  const bridge=prefs.ritm_bridge
+  const stamp=owner+'|'+(protectedKey?'protected':bridge)+'|'+source
+  if(mirrorJob||mirrorDone===stamp||Date.now()<mirrorUntil)return
+  if(!protectedKey&&!bridge){reportMirror('Перенос отложен из-за лимита профиля.');return}
+  const job=mirrorJob={}
+  function guard(){
+   if(job!==mirrorJob||uid!==owner||account!==owner||version!==revision||
+      locked||loading||secret!==protectedKey||pending()||!navigator.onLine||
+      localStorage.getItem(active)!==owner)throw Error('stale')
+  }
+  async function copy(){
+   guard()
+   if(!!protectedKey!==encrypted(source)||(!protectedKey&&prefs.ritm_secure))throw Error('session')
+   const key=protectedKey||vault.read(bridge)
+   const result=await journalTable.seed(api,owner,data,key,guard,merge,15)
+   guard()
+   if(result.more)return false
+   const latest=await api.get()
+   guard()
+   if(latest.$id!==owner||latest.prefs.ritm_v1!==source||
+      latest.prefs.ritm_bridge!==bridge||latest.prefs.ritm_secure!==prefs.ritm_secure)throw Error('stale')
+   return true
+  }
+  reportMirror('Перенос записей…')
+  copy().then(done=>{
+   guard()
+   mirrorFailures=0
+   if(done){
+    mirrorDone=stamp
+    reportMirror('Копия в новой базе проверена')
+   }else mirrorUntil=Date.now()+10000
+  }).catch(err=>{
+   if(job!==mirrorJob)return
+   if(err.message==='stale'){reportMirror('');return}
+   const delay=err.code===429?120000:Math.min(300000,15000*2**mirrorFailures++)
+   mirrorUntil=Date.now()+delay
+   reportMirror('Перенос отложен. Повторим автоматически.')
+  }).finally(()=>{
+   if(job!==mirrorJob)return
+   mirrorJob=null
+   if(mirrorDone!==stamp){
+    clearTimeout(mirrorTimer)
+    mirrorTimer=setTimeout(()=>{if(!document.hidden)sync()},Math.max(1500,mirrorUntil-Date.now()+100))
+   }
+  })
+ }
+ return {get mirrorStatus(){return mirrorMessage},change,retry,pending,
   get scope(){return uid?'account:'+uid:'guest'},
   get available(){return !locked&&!loading&&(localStorage.getItem(active)||'')===uid},
   get locked(){return locked},get protected(){return locked||!!secret},
