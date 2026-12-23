@@ -17,9 +17,9 @@ nav button{padding-inline:3px;white-space:nowrap;min-height:44px}
 #personal details[open] summary:after{transform:rotate(225deg);margin-bottom:-4px}
 #schedule label{min-height:44px;margin:3px 0;cursor:pointer}
 #schedule small{padding-bottom:10px}
-#schedule input{appearance:none;display:grid;place-items:center;width:23px;height:23px;padding:0;margin:0 2px;border-radius:7px;border:1.5px solid #898d96;background:none}
-#schedule input:checked{background:var(--accent);border-color:var(--ink)}
-#schedule input:checked:after{content:'';width:5px;height:11px;transform:translateY(-1px) rotate(45deg);border:solid #141518;border-width:0 2px 2px 0}
+:is(#schedule,#holidayRow) input{appearance:none;display:grid;place-items:center;width:23px;height:23px;padding:0;margin:0 2px;border-radius:7px;border:1.5px solid #898d96;background:none}
+:is(#schedule,#holidayRow) input:checked{background:var(--accent);border-color:var(--ink)}
+:is(#schedule,#holidayRow) input:checked:after{content:'';width:5px;height:11px;transform:translateY(-1px) rotate(45deg);border:solid #141518;border-width:0 2px 2px 0}
 #schedule :disabled{opacity:.55}
 #digest p:empty{display:none}
 #profile #editName:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0;padding:4px 0;text-align:left;font-size:26px;font-weight:700;line-height:1.2;min-height:44px}#editName svg{flex:none}#profile #editName:not([hidden]) + #info{font-size:14px;color:#aeb1b9;margin:1px 0 16px;overflow-wrap:anywhere}#editName span{overflow-wrap:anywhere}#cancelName{color:#a1a4ac}
@@ -68,7 +68,36 @@ dialog input,textarea{font-size:max(var(--size),16px)}
 #vaultPanel :is(input,textarea)::placeholder{color:var(--muted);opacity:1}
 #vaultPanel :is(input,textarea:not([readonly])):focus{outline:2px solid var(--ink);outline-offset:2px}
 #securityState{font-size:12px;min-width:0;overflow-wrap:anywhere}#vaultPanel textarea{font:16px monospace;overflow-wrap:anywhere}#vaultPanel p{margin:8px 0}#vaultPanel button{min-height:44px}
+#lights,#holidayRow{display:none}
+.festive #holidayRow{display:flex}
+.festive:not(.noLights) #lights{display:block;width:100%;height:34px;pointer-events:none;margin-bottom:-9px}
+#lights{color:#697e70}
+.light #lights{color:#829488}
+#lights use{filter:drop-shadow(0 1px 5px currentColor)}
+.light #lights use{filter:saturate(1.7) brightness(.84)}
 </style>
+<svg id="lights" aria-hidden="true" viewBox="0 0 390 34" preserveAspectRatio="none">
+ <defs>
+  <g id="lamp">
+   <rect x="-2.5" y="-1" width="5" height="5" rx="1" fill="#62766b"/>
+   <path d="M-2.4 3Q-7 12 0 13Q7 12 2.4 3Z" fill="currentColor"/>
+   <ellipse cx="-1" cy="7" rx="1" ry="2.2" fill="white" opacity=".8"/>
+  </g>
+ </defs>
+ <path d="M0 1 Q97.5 26 195 1 Q292.5 26 390 1" stroke="currentColor" stroke-width="1.3" fill="none"/>
+ <use href="#lamp" color="#ff968d" transform="translate(16.25 4.82) rotate(18)"/>
+ <use href="#lamp" color="#ffda7c" transform="translate(48.75 10.38) rotate(-8)"/>
+ <use href="#lamp" color="#cdf18b" transform="translate(81.25 13.15) rotate(6)"/>
+ <use href="#lamp" color="#94dafa" transform="translate(113.75 13.15) rotate(-5)"/>
+ <use href="#lamp" color="#ffd57e" transform="translate(146.25 10.38) rotate(9)"/>
+ <use href="#lamp" color="#ff968d" transform="translate(178.75 4.82) rotate(-18)"/>
+ <use href="#lamp" color="#cdf18b" transform="translate(211.25 4.82) rotate(18)"/>
+ <use href="#lamp" color="#ffda7c" transform="translate(243.75 10.38) rotate(-8)"/>
+ <use href="#lamp" color="#94dafa" transform="translate(276.25 13.15) rotate(6)"/>
+ <use href="#lamp" color="#ff968d" transform="translate(308.75 13.15) rotate(-5)"/>
+ <use href="#lamp" color="#ffda7c" transform="translate(341.25 10.38) rotate(9)"/>
+ <use href="#lamp" color="#cdf18b" transform="translate(373.75 4.82) rotate(-18)"/>
+</svg>
 <main id="app"></main><small id="localStatus" role="alert" style="color:orange"></small><details hidden style="padding:12px 20px;color:#a1a4ac;font-size:14px"><summary>Резервная копия</summary><p>Файл содержит личные записи. Храни его у себя.</p><button class=on id=exportData>Сохранить копию</button><button onclick="document.getElementById('backup').click()">Импортировать</button><input hidden type=file id=backup accept=".json,application/json"></details><div style="height:calc(120px + env(safe-area-inset-bottom))" id=spacer></div><nav><button onclick="go(0)">День</button><button onclick="go(1)">Календарь</button><button onclick="go(2)">Все дела</button><button id="mic" aria-label="Создать голосом"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button><button id="plus" aria-label="Новая заметка" onclick="edit()"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button></nav>
 <dialog id="profile" aria-labelledby="guestHeading">
 <h3 id="guestHeading">Гостевой режим</h3>
@@ -90,6 +119,8 @@ function move(n){if(page===1){let d=date(day);d.setDate(1);d.setMonth(d.getMonth
 function tasksDay(d){return d<today?today:d}
 function toggle(i,j){let b=notes[i].b[j];b.done=!b.done;b.at=b.done?(page===2?tasksDay(notes[i].d):day):null;save()}
 function render(){
+const season=today.slice(5)
+document.documentElement.classList.toggle('festive',season>='12-15'||season<='01-10')
 document.querySelectorAll('nav button').forEach((b,i)=>b.className=i===page?'on':'')
 let tasks=notes.flatMap(({d,b,t},i)=>b.map((x,j)=>({...x,i,j,t,d:x.done?(x.at||d):tasksDay(d)}))).sort((a,b)=>a.d.localeCompare(b.d))
 function line(x,i,j){

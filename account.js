@@ -234,6 +234,7 @@
  am.onchange=pm.onchange=()=>configure(false,true)
  // Newest first. Continue sequential integer versions.
  const releases=[
+  ['33','2026-12-23','Добавили новогоднюю гирлянду с 15 декабря по 10 января. Её можно выключить в «Оформлении».'],
   ['32','2026-12-23','Вернули сводки при шифровании. Устройство считает дела и делится только числами по датам.'],
   ['31','2026-12-23','Выделили поля ввода ключа и кодов в разделе «Безопасность».'],
   ['30','2026-12-23','Добавили добровольное сквозное шифрование записей и восстановление доступа.'],
@@ -293,6 +294,7 @@
  <details id="look"><summary>${icon('M16 6a10 10 0 1 0 0 20c4 0-2-6 4-6 9 0 7-14-4-14ZM10 16h.6M13 11.5h.6M19 11.5h.6M22 16h.6')}Оформление</summary>
  <label class="row">Тема<select id="theme"><option value="dark">Тёмная</option><option value="light">Светлая</option></select></label>
  <div class="row">Акцент<div id="swatches">${colors.map(([title,c],i)=>`<button type="button" aria-label="${title}" style="--swatch:${c}"></button>`).join('')}</div></div>
+ <label class="row" id="holidayRow">Новогодняя гирлянда<input id="holiday" type="checkbox" checked></label>
  <label class="row">Текст<select id="fontSize"><option value="15">Мелкий</option><option value="16">Обычный</option><option value="18">Крупный</option></select></label>
  </details>
  <button id="shareApp" type="button">${icon('M16 19V5m-5 5 5-5 5 5M11 15H8v10h16V15h-3')}Поделиться приложением</button>
@@ -423,10 +425,12 @@
   <div>${total}<small>Всего</small></div></div>
   <div class="bars">${counts.map((n,i)=>`<div>${n}<div style="height:${Math.max(3,56*n/max)}px;opacity:${n?1:.18}"></div>${fmt(days[i],{weekday:'short'})}</div>`).join('')}</div>`
  }
+ const holiday=find('#holiday')
  const theme=find('#theme'),size=find('#fontSize'),swatches=[...menu.querySelectorAll('#swatches button')]
  let color=0
  try{
   const prefs=JSON.parse(localStorage.ritmLook||'{}')
+  holiday.checked=prefs.lights!==false
   if(prefs.theme==='light')theme.value='light'
   if(['15','16','18'].includes(prefs.size))size.value=prefs.size
   if(Number.isInteger(prefs.color)&&colors[prefs.color])color=prefs.color
@@ -434,14 +438,15 @@
  function applyLook(){
   const root=document.documentElement,light=theme.value==='light'
   root.classList.toggle('light',light)
+  root.classList.toggle('noLights',!holiday.checked)
   root.style.setProperty('--accent',colors[color][1])
   root.style.setProperty('--ink',colors[color][light?2:1])
   root.style.setProperty('--size',size.value+'px')
   document.querySelector('meta[name="theme-color"]').content=light?'#f4f5f7':'#101114'
   swatches.forEach((b,i)=>b.setAttribute('aria-pressed',String(color===i)))
-  try{localStorage.ritmLook=JSON.stringify({color,size:size.value,theme:theme.value})}catch{}
+  try{localStorage.ritmLook=JSON.stringify({color,lights:holiday.checked,size:size.value,theme:theme.value})}catch{}
  }
- theme.onchange=size.onchange=applyLook
+ holiday.onchange=theme.onchange=size.onchange=applyLook
  swatches.forEach((b,i)=>b.onclick=()=>{color=i;applyLook()})
  applyLook()
  const shareResult=find('#shareResult')
