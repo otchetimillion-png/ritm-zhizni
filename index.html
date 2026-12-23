@@ -24,10 +24,11 @@ for(const n of notes){
 function save(){try{journal.saveLocal()}catch{warning='Изменения не сохранены'}render()}
 function go(p){page=p;render();scrollTo(0,0)}
 function move(n){if(page===1){let d=date(day);d.setDate(1);d.setMonth(d.getMonth()+n);day=key(d)}else day=shift(day,n*7);render()}
-function toggle(i,j){let b=notes[i].b[j];b.done=!b.done;b.at=b.done?today:null;save()}
+function tasksDay(d){return d<today?today:d}
+function toggle(i,j){let b=notes[i].b[j];b.done=!b.done;b.at=b.done?(page===2?tasksDay(notes[i].d):day):null;save()}
 function render(){
 document.querySelectorAll('nav button').forEach((b,i)=>b.className=i===page?'on':'')
-let tasks=notes.flatMap(({d,b,t},i)=>b.map((x,j)=>({...x,i,j,t,d:x.done?(x.at||d):d<today?today:d}))).sort((a,b)=>a.d.localeCompare(b.d))
+let tasks=notes.flatMap(({d,b,t},i)=>b.map((x,j)=>({...x,i,j,t,d:x.done?(x.at||d):tasksDay(d)}))).sort((a,b)=>a.d.localeCompare(b.d))
 function line(x,i,j){
 
 return '<div class="task">'+'<input type=checkbox aria-label="Выполнено" '+(x.done?'checked':'')+' onchange="toggle('+i+','+j+')"><button onclick="edit('+i+','+j+')">'+esc(x.v)+'</button></div>'
@@ -40,7 +41,7 @@ for(let done of [false,true]){let a=tasks.filter(x=>x.done===done);html+='<aside
 }else{
 let month=day.slice(0,7),first=page?month+'-01':day,start=shift(first,-((date(first).getDay()+6)%7))
 html+='<div class=row><h1>'+(page?fmt(day,{month:'long',year:'numeric'}).replace(/^./,x=>x.toUpperCase()):day===today?'Сегодня':fmt(day))+'</h1><div><button onclick="move(-1)">❮</button><button onclick="move(1)">❯</button></div></div><small>'+fmt(day,{dateStyle:'full'})+'</small><section>'
-for(let k=0;k<(page?42:7);k++){let s=shift(start,k);html+='<button style="opacity:'+(page&&!s.startsWith(month)?.4:1)+'" class="'+(s===day?'active ':'')+(notes.some(n=>n.d===s)||tasks.some(x=>x.d===s)?'dot':'')+'" onclick="day=shift(\''+start+'\','+k+');go(0)">'+(k<7?'<small>'+fmt(s,{weekday:'short'})+'</small>':'')+date(s).getDate()+'</button>'}
+for(let k=0;k<(page?42:7);k++){let s=shift(start,k);html+='<button style="opacity:'+(page&&!s.startsWith(month)?.4:1)+'" class="'+(s===day?'active ':'')+(tasks.some(x=>!x.done&&(x.d===s||notes[x.i].d===s))?'dot':'')+'" onclick="day=shift(\''+start+'\','+k+');go(0)">'+(k<7?'<small>'+fmt(s,{weekday:'short'})+'</small>':'')+date(s).getDate()+'</button>'}
 html+='</section>'
 let a=tasks.filter(x=>x.d===day),count=a.filter(x=>x.done).length
 if(a.length)html+='<small>Выполнено '+count+' из '+a.length+'</small><progress value="'+count+'" max="'+a.length+'"></progress>'
