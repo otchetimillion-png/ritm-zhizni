@@ -222,9 +222,9 @@
  schedule.onsubmit=e=>e.preventDefault()
  toggleDigest.onchange=()=>configure(!toggleDigest.checked)
  am.onchange=pm.onchange=()=>configure(false,true)
- // Newest first. Keep original identifiers for releases before 1.0.
+ // Newest first. Continue sequential integer versions.
  const releases=[
-  ['1.0','2026-12-23','Добавили полную историю обновлений и перешли на новую нумерацию.'],
+  ['29','2026-12-23','Добавили полную историю обновлений.'],
   ['28','2026-12-23','В профиле появились статистика, настройки оформления и кнопка для отправки ссылки друзьям.'],
   ['27','2026-12-23','Подписи уведомлений меняются в зависимости от выбранного времени суток.'],
   ['26','2026-12-23','Выровняли плюс на кнопке добавления.'],
