@@ -63,6 +63,7 @@ dialog input,textarea{font-size:max(var(--size),16px)}
 .inset p{font-size:14px;margin:10px 0 0}
 #shareResult{user-select:all}
 #profile #openChanges{min-height:44px;padding:8px 0 0;text-align:left}#changes{padding:0;overflow:hidden}#changes[open]{display:flex;flex-direction:column}#changes header{padding:8px 10px 8px 18px;border-bottom:1px solid var(--line);flex:none}#changes header button{font-size:26px;width:44px;height:44px;padding:0}.changeList{overflow:auto;overscroll-behavior:contain;padding:0 18px 12px}.changeList time{display:block;color:var(--muted);font-size:14px;margin:18px 0 6px}.changeList>div{display:grid;grid-template-columns:38px 1fr;gap:8px;padding:13px 0}.changeList>div+div{border-top:1px solid var(--line)}.changeList strong{color:var(--ink)}.changeList p{margin:0;color:inherit}
+#securityState{font-size:12px;min-width:0;overflow-wrap:anywhere}#vaultPanel textarea{font:16px monospace;overflow-wrap:anywhere}#vaultPanel p{margin:8px 0}#vaultPanel button{min-height:44px}
 </style>
 <main id="app"></main><small id="localStatus" role="alert" style="color:orange"></small><details hidden style="padding:12px 20px;color:#a1a4ac;font-size:14px"><summary>Резервная копия</summary><p>Файл содержит личные записи. Храни его у себя.</p><button class=on id=exportData>Сохранить копию</button><button onclick="document.getElementById('backup').click()">Импортировать</button><input hidden type=file id=backup accept=".json,application/json"></details><div style="height:calc(120px + env(safe-area-inset-bottom))" id=spacer></div><nav><button onclick="go(0)">День</button><button onclick="go(1)">Календарь</button><button onclick="go(2)">Все дела</button><button id="mic" aria-label="Создать голосом"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button><button id="plus" aria-label="Новая заметка" onclick="edit()"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button></nav>
 <dialog id="profile" aria-labelledby="guestHeading">
@@ -93,7 +94,9 @@ return '<div class="task">'+'<input type=checkbox aria-label="Выполнено
 }
 let group=a=>a.map(x=>'<article class="compact">'+line(x,x.i,x.j)+'</article>').join('')
 let html='<header><b><i><img src="./pencil-180.png" width=26 style="vertical-align:middle;border-radius:7px"></i> РИТМ ЖИЗНИ</b><div class=row><button onclick="day=today;go(0)">Сегодня</button><button class=guest onclick="document.getElementById(&quot;profile&quot;).showModal()">Гость</button></div></header><div id=warning>'+warning+'</div>'
-if(page===2){
+if(window.ritmLocked){
+ html+='<article><h3>Записи заблокированы</h3><button class="on" onclick="document.querySelector(\'#profile\').showModal();document.querySelector(\'#security\').open=true">Открыть безопасность</button></article>'
+}else if(page===2){
 html+='<h1>Все дела</h1>'
 for(let done of [false,true]){let a=tasks.filter(x=>x.done===done);html+='<aside>'+(done?'Выполнено':'В работе')+' · '+a.length+'</aside>';for(let d of new Set(a.map(x=>x.d)))html+='<small>'+(d===today?'Сегодня':fmt(d,{dateStyle:'long'}))+'</small>'+group(a.filter(x=>x.d===d))}
 }else{
@@ -148,4 +151,4 @@ if('serviceWorker' in navigator){
 navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='ritm-today'&&!editor.open){refresh();day=today;go(0)}})
 navigator.serviceWorker.register('./sw.js').catch(()=>{document.querySelector('#warning').textContent='Офлайн-режим недоступен'})
 }
-</script><script src="./voice.js"></script><script src="./backup.js"></script><script src="./sdk.js"></script><script src="./sync.js"></script><script src="./account.js"></script></html>
+</script><script src="./voice.js"></script><script src="./backup.js"></script><script src="./sdk.js"></script><script src="./nacl-fast.min.js"></script><script src="./vault.js"></script><script src="./sync.js"></script><script src="./account.js"></script></html>

@@ -20,20 +20,124 @@ const journal=(()=>{
   return [...map.values()].sort((a,b)=>b.created-a.created||a.id.localeCompare(b.id))
  }
  function draw(){
+  window.ritmLocked=locked;document.querySelectorAll("#mic,#plus").forEach(b=>b.disabled=locked)
   notes=structuredClone(rows.filter(n=>!n.deleted))
   render()
  }
+ let secret=null,locked=false,loading=false
+ const encrypted=s=>typeof s==='string'&&s.startsWith('E1.')
+ const local=()=>localStorage.getItem(storage())
+ function readLocal(k=secret){
+  const s=local()
+  return JSON.parse(encrypted(s)?vault.open(k,'local:'+uid,s):s||'[]')
+ }
+ function writeLocal(data,k=secret){
+  const json=JSON.stringify(data)
+  localStorage.setItem(storage(),k?vault.seal(k,'local:'+uid,json):json)
+ }
+ function lock(){
+  locked=true;secret=null;rows=[];editor.close();draw()
+  try{localStorage.setItem('ritm.lock.'+uid,'1')}catch{}
+  label('Записи заблокированы · Открой профиль → Безопасность')
+ }
+ async function loadPrivate(owner){
+  loading=true
+  try{
+   const k=await vault.recall(owner)
+   if(owner!==uid||!k)return
+   const data=readLocal(k)
+   if(!encrypted(local()))return
+   secret=k;rows=data;locked=false;label('');draw()
+  }catch{}finally{if(uid===owner){loading=false;queue()}}
+ }
+ async function encode(data,k){
+  const packed=await pack(data)
+  return k?vault.seal(k,'cloud:'+uid,packed):packed
+ }
+ async function decode(s,k){
+  return unpack(encrypted(s)?vault.open(k,'cloud:'+uid,s):s)
+ }
+ function checkSize(prefs){
+  if(new Blob([JSON.stringify(prefs)]).size>64000)throw Error('limit')
+ }
+ async function change(mode,k){
+  for(let i=0;running&&i<100;i++)await new Promise(r=>setTimeout(r,100))
+  if(!uid||uid!==account||running||loading||editor.open)throw Error('busy')
+  running=true
+  const owner=uid,version=revision,initial=local()
+  function check(){
+   if(uid!==owner||account!==owner||version!==revision||initial!==local()||editor.open)throw Error('retry')
+  }
+  try{
+   const me=await api.get()
+   check()
+   if(me.$id!==owner)throw Error('session')
+   const s=me.prefs.ritm_v1
+   const enabling=mode==='enable',unlocking=mode==='unlock'
+   const reverted=unlocking&&!encrypted(s)&&s&&!me.prefs.ritm_secure&&me.prefs.ritm_off&&
+    vault.open(k,'disable:'+owner,me.prefs.ritm_off)==='confirmed'
+   if(enabling?(encrypted(s)||locked||secret||me.prefs.ritm_secure):!encrypted(s)&&!reverted)throw Error('retry')
+   if(!enabling&&!unlocking&&(!secret||!nacl.verify(k,secret)))throw Error('key')
+   const remote=await decode(s,enabling?null:k)
+   check()
+   let cached
+   try{cached=readLocal(enabling?null:k)}catch(err){
+    if(!unlocking||err.message!=='key')throw err
+    const previous=await vault.recall(owner)
+    check()
+    cached=readLocal(previous)
+   }
+   const data=merge(remote,rows,cached)
+   const next=mode==='disable'||reverted?null:k
+   const prefs={...me.prefs}
+   if(!unlocking){
+    prefs.ritm_v1=await encode(data,next)
+    if(enabling){
+     prefs.ritm_secure=1
+     delete prefs.ritm_digest
+     delete prefs.ritm_off
+    }else{
+     delete prefs.ritm_secure
+     prefs.ritm_off=vault.seal(k,'disable:'+owner,'confirmed')
+    }
+    checkSize(prefs)
+   }
+   check()
+   if(next)await vault.remember(owner,next)
+   const latest=await api.get()
+   check()
+   if(latest.$id!==owner||JSON.stringify(latest.prefs)!==JSON.stringify(me.prefs))throw Error('retry')
+   if(!unlocking){
+    await api.updatePrefs({prefs})
+    const saved=await api.get()
+    check()
+    if(saved.$id!==owner||saved.prefs.ritm_v1!==prefs.ritm_v1)throw Error('retry')
+    if(JSON.stringify(await decode(saved.prefs.ritm_v1,next))!==JSON.stringify(data))throw Error('retry')
+   }
+   check()
+   writeLocal(data,next)
+   secret=next;rows=data;locked=false;revision++;label('');draw()
+   localStorage.removeItem('ritm.lock.'+owner)
+   if(!next)await vault.forget(owner)
+   return {...me,prefs}
+  }finally{running=false;queue()}
+ }
  function switchTo(next){
   if(next===uid)return
-  const data=JSON.parse(localStorage.getItem(next?prefix+next:'ritm1')||'[]')
+  const raw=localStorage.getItem(next?prefix+next:'ritm1')
+  const data=encrypted(raw)?[]:JSON.parse(raw||'[]')
   if(next)localStorage.setItem(active,next)
   else localStorage.removeItem(active)
   editor.close();uid=next;revision++
+  secret=null;locked=false;loading=false
+  if(uid&&encrypted(raw)){lock();loadPrivate(uid);return}
+  if(uid&&localStorage.getItem('ritm.lock.'+uid)){lock();return}
   if(uid){rows=data;label('');draw()}
-  else{rows=[];notes=data;label('');render()}
+  else{window.ritmLocked=false;document.querySelectorAll("#mic,#plus").forEach(b=>b.disabled=false);rows=[];notes=data;label('');render()}
  }
  function saveLocal(){
   if(!uid){localStorage.ritm1=JSON.stringify(notes);return}
+  if(locked||encrypted(local())!==!!secret)throw Error('locked')
   const before=new Map(rows.map(n=>[n.id,n]))
   const now=Date.now()
   for(const n of notes){
@@ -43,9 +147,9 @@ const journal=(()=>{
    before.delete(n.id)
   }
   const removed=[...before.values()].map(n=>n.deleted?n:{id:n.id,created:n.created,deleted:true,ts:Math.max(now,n.ts+1)})
-  rows=merge(structuredClone(notes),removed,JSON.parse(localStorage.getItem(storage())||'[]'))
+  rows=merge(structuredClone(notes),removed,readLocal())
   revision++
-  localStorage.setItem(storage(),JSON.stringify(rows))
+  writeLocal(rows)
   label('')
   queue()
  }
@@ -67,8 +171,8 @@ const journal=(()=>{
  let api,account=''
  function queue(){clearTimeout(timer);timer=setTimeout(sync,550)}
  async function sync(){
-  if(!uid||uid!==account||running||editor.open)return
-  if(!navigator.onLine)return label('')
+  if(!uid||uid!==account||running||editor.open||loading||locked)return
+  if(!navigator.onLine)return
 
   const owner=uid,version=revision
   const stale=()=>owner!==uid||owner!==account||version!==revision||editor.open
@@ -77,15 +181,27 @@ const journal=(()=>{
    const me=await api.get()
    if(stale())return
    if(me.$id!==owner)throw Error('session')
-   const remote=await unpack(me.prefs.ritm_v1)
+   const s=me.prefs.ritm_v1
+   if((encrypted(s)||me.prefs.ritm_secure)&&!secret){lock();return}
+   if(secret&&!encrypted(s)){
+    if(me.prefs.ritm_secure||!s||!me.prefs.ritm_off||vault.open(secret,'disable:'+owner,me.prefs.ritm_off)!=='confirmed')throw Error('retry')
+    await unpack(s)
+    if(stale())return
+    writeLocal(merge(rows,readLocal()),null);secret=null
+    localStorage.removeItem('ritm.lock.'+owner)
+    await vault.forget(owner)
+    if(stale())return
+    draw()
+   }
+   const remote=await decode(s,secret)
    if(stale())return
-   const combined=merge(rows,remote,JSON.parse(localStorage.getItem(storage())||'[]'))
+   const combined=merge(rows,remote,readLocal())
    const json=JSON.stringify(combined)
    if(json!==JSON.stringify(rows)){
-    localStorage.setItem(storage(),json);rows=combined;draw()
+    writeLocal(combined);rows=combined;draw()
    }
    if(json!==JSON.stringify(remote)){
-    const prefs={...me.prefs,ritm_v1:await pack(combined)}
+    const prefs={...me.prefs,ritm_v1:await encode(combined,secret)}
     if(stale())return
     if(new Blob([JSON.stringify(prefs)]).size>64000)throw Error('limit')
     const latest=await api.get()
@@ -100,12 +216,14 @@ const journal=(()=>{
    }
    if(!stale())label('')
   }catch(e){
+   if(!stale()&&e.message==='key'){lock();return}
    if(!stale())label(e.message==='limit'?'Облако заполнено · Сохрани копию записей':e.code===401||e.message==='session'?'Войди заново для синхронизации':'Нет синхронизации · Записи на устройстве')
   }finally{running=false;if(version!==revision)queue()}
  }
  function connect(client,user){
   api=client;account=user?.$id||''
   if(uid!==account)switchTo(account)
+  if(uid&&(encrypted(user.prefs.ritm_v1)||user.prefs.ritm_secure)&&!secret&&!loading&&!locked)lock()
   if(uid)sync()
  }
  function importGuest(){
@@ -132,7 +250,7 @@ const journal=(()=>{
  try{switchTo(localStorage.getItem(active)||'')}catch{warning='Не удалось открыть локальную копию';render()}
  window.addEventListener('online',()=>account?sync():window.retryAccount?.())
  window.addEventListener('offline',()=>{if(uid)label('')})
- window.addEventListener('storage',e=>{if(e.key===active&&e.newValue!==uid)location.reload()})
+ window.addEventListener('storage',e=>{if((e.key===active&&(e.newValue||'')!==uid)||(uid&&e.key===storage()&&encrypted(e.newValue)!==encrypted(e.oldValue)))location.reload()})
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
  editor.addEventListener('close',queue)
  setInterval(()=>{if(!document.hidden)sync()},30000)
@@ -143,6 +261,7 @@ const journal=(()=>{
   try{
    const me=await api.get()
    if(me.$id!==uid)throw Error("session")
+   if(me.prefs.ritm_secure||encrypted(me.prefs.ritm_v1)||locked||secret)throw Error('protected')
    const prefs={...me.prefs}
    if(cfg)prefs.ritm_digest=cfg
    else delete prefs.ritm_digest
@@ -152,5 +271,7 @@ const journal=(()=>{
    return await api.updatePrefs({prefs})
   }finally{running=false;queue()}
  }
- return {setDigest,saveLocal,connect,sync,paint,importGuest}
+ return {change,get locked(){return locked},get protected(){return locked||!!secret},
+  approve:code=>vault.approve(secret,code),get recovery(){return secret?vault.format(secret):''},
+  setDigest,saveLocal,connect,sync,paint,importGuest}
 })()

@@ -132,9 +132,12 @@
  })}
  find('#verify [type=button]').onclick=()=>{token='';verify.reset();msg.textContent='';show()}
  find('#logout').onclick=()=>run(async()=>{
+  if(journal.protected&&!journal.locked&&!confirm('После выхода понадобится резервный ключ или другое доверенное устройство. Выйти?'))return ''
   if(supported)await unsubscribeLocal()
   try{await api.deleteSession({sessionId:'current'})}catch(e){if(e.code!==401)throw e}
+  const previous=user.$id
   user=null;journal.connect(api,null);show()
+  try{await vault.forget(previous)}catch{return 'Не удалось удалить ключ. Очисти данные сайта на этом устройстве.'}
  })
  const digest=document.createElement('details')
  digest.hidden=true
@@ -224,6 +227,7 @@
  am.onchange=pm.onchange=()=>configure(false,true)
  // Newest first. Continue sequential integer versions.
  const releases=[
+  ['30','2026-12-23','Добавили добровольное сквозное шифрование записей и восстановление доступа.'],
   ['29','2026-12-23','Добавили полную историю обновлений.'],
   ['28','2026-12-23','В профиле появились статистика, настройки оформления и кнопка для отправки ссылки друзьям.'],
   ['27','2026-12-23','Подписи уведомлений меняются в зависимости от выбранного времени суток.'],
@@ -276,6 +280,7 @@
  menu.innerHTML=`
  <details id="rhythm"><summary>${icon('M8 23v-6m5 6V9m6 14V14m5 9V7')}Мой ритм</summary>
  <div id="stats"></div></details>
+ <details id="security"><summary>${icon('M9 14V11a7 7 0 0 1 14 0v3M7 14h18v13H7zM16 19v3')}Безопасность<small id="securityState"></small></summary><div id="vaultPanel" class="inset"></div></details>
  <details id="look"><summary>${icon('M16 6a10 10 0 1 0 0 20c4 0-2-6 4-6 9 0 7-14-4-14ZM10 16h.6M13 11.5h.6M19 11.5h.6M22 16h.6')}Оформление</summary>
  <label class="row">Тема<select id="theme"><option value="dark">Тёмная</option><option value="light">Светлая</option></select></label>
  <div class="row">Акцент<div id="swatches">${colors.map(([title,c],i)=>`<button type="button" aria-label="${title}" style="--swatch:${c}"></button>`).join('')}</div></div>
@@ -294,7 +299,95 @@
  find('#leave').before(menu)
  find('#rhythm').after(digest)
  menu.append(find('#logout'))
+ const security=find('#security'),panel=find('#vaultPanel')
+ let state='',candidate,pair,generation=0
+ function securityView(){
+  generation++;candidate=null;pair=null
+  state=journal.locked?'locked':journal.protected?'on':'off'
+  digest.hidden=!user||journal.protected
+  find('#rhythm').hidden=journal.locked
+  find('#securityState').textContent={locked:'Заблокировано',on:'Включено',off:''}[state]
+  panel.innerHTML=state==='locked'?`
+   <strong>Разблокируй записи</strong><p>Введи резервный ключ или подтверди доступ с другого устройства. Код из письма открывает только профиль.</p>
+   <label>Резервный ключ<input type="password" autocomplete="off" spellcheck="false" maxlength="128"></label>
+   <button class="active" data-action="unlock">Разблокировать</button>
+   <button class="on" data-action="request">Через другое устройство</button>`:
+   state==='on'?`<strong>Сквозное шифрование включено</strong>
+   <p>Ключ сохранён на этом устройстве. После выхода потребуется повторная разблокировка. Сводки недоступны.</p>
+   <button class="on" data-action="reveal">Показать резервный ключ</button>
+   <button class="on" data-action="approve">Подключить устройство</button>
+   <button class="danger" data-action="disable">Отключить шифрование</button>`:
+   `<strong>Сквозное шифрование</strong>
+   <p>Сейчас администратор сервера технически может прочитать записи. Защита зашифрует текущие и новые записи до отправки. Почта и имя останутся видны. Старые резервные копии и данные на других устройствах могут сохраниться без защиты.</p>
+   <p>Сначала обнови приложение и синхронизируй записи на всех устройствах. Закрой остальные копии приложения. Сводки отключатся. Голосовой ввод может передавать речь сервису устройства.</p>
+   <button class="active" data-action="start">Настроить защиту</button>`
+ }
+ const output=`<textarea readonly rows="3" aria-label="Код для копирования" spellcheck="false"></textarea><button class="on" data-action="copy">Скопировать</button>`
+ const cancel='<button data-action="cancel">Назад</button>'
+ const secretInput='<input type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="128">'
+ function message(text){
+  let el=panel.querySelector('[role=status]')
+  if(!el){el=document.createElement('p');el.setAttribute('role','status');panel.append(el)}
+  el.textContent=text
+ }
+ function screen(html,code){
+  panel.innerHTML=html+cancel
+  if(code)panel.querySelector('textarea').value=code
+  security.querySelector('summary').scrollIntoView({block:'nearest'})
+ }
+ panel.onclick=async e=>{
+  const action=e.target.dataset.action
+  if(!action||busy||!user)return
+  const serial=generation
+  const field=panel.querySelector('input,textarea:not([readonly])')
+  const value=field?.value.trim()||''
+  if(action==='cancel')return securityView()
+  busy=true
+  try{
+   if(action==='start'){
+    candidate=vault.random()
+    return screen(`<strong>Сохрани резервный ключ</strong><p>Сохрани его отдельно, например в менеджере паролей. Не передавай его другим людям. Без ключа и доверенного устройства вернуть записи невозможно.</p>${output}<button class="active" data-action="confirm">Я сохранил ключ</button>`,vault.format(candidate))
+   }
+   if(action==='confirm')return screen(`<label>Введи или вставь сохранённый ключ для проверки${secretInput}</label><button class="active" data-action="enable">Включить шифрование</button>`)
+   if(action==='reveal')return screen('<strong>Резервный ключ</strong><p>Храни его отдельно от приложения. Любой, кто имеет доступ к разблокированному профилю, может увидеть ключ.</p>'+output,journal.recovery)
+   if(action==='copy'){
+    const box=panel.querySelector('textarea')
+    try{await navigator.clipboard.writeText(box.value);message('Скопировано. Очисти буфер обмена после использования.')}
+    catch{box.select();message('Выделенный код можно скопировать вручную.')}
+    return
+   }
+   if(action==='request'){
+    const pending=await vault.request()
+    if(serial!==generation)return
+    pair=pending
+    return screen(`<p>Перенеси запрос на своё доверенное устройство. Там выбери «Безопасность» → «Подключить устройство». Оставь это окно открытым.</p>${output}<label>Ответ с доверенного устройства<textarea rows="2" maxlength="1024" spellcheck="false"></textarea></label><button class="active" data-action="accept">Разблокировать</button>`,pair.code)
+   }
+   if(action==='approve')return screen(`<p>Вставь запрос только со своего нового устройства. Никогда не подтверждай запросы других людей. Ответ откроет доступ ко всем записям.</p><textarea aria-label="Запрос" rows="3" maxlength="1024" spellcheck="false"></textarea><button class="active" data-action="respond">Разрешить доступ</button>`)
+   if(action==='respond'){
+    const code=await journal.approve(value)
+    if(serial===generation)screen('<p>Вставь этот ответ на новом устройстве.</p>'+output,code)
+    return
+   }
+   if(action==='disable')return screen(`<p>После отключения сервер снова сможет читать записи. На других устройствах останутся локальные копии. Закрой остальные копии приложения.</p><label>Подтверди резервным ключом${secretInput}</label><button class="danger" data-action="remove">Расшифровать записи</button>`)
+   const k=action==='accept'?await pair.receive(value):vault.read(value)
+   if(serial!==generation)return
+   if(action==='enable'&&(!candidate||!nacl.verify(k,candidate)))throw Error('key')
+   const mode=action==='enable'?'enable':action==='remove'?'disable':'unlock'
+   panel.inert=true;find('#leave').disabled=true
+   message('Проверяем записи…')
+   user=await journal.change(mode,k)
+   securityView();show()
+   message(mode==='disable'?'Защита отключена.':mode==='unlock'?'Записи разблокированы.':'Защита включена.')
+  }catch(err){
+   if(serial===generation)message(err.message==='limit'?'Недостаточно места в облаке.':err.message==='key'||['respond','accept'].includes(action)?'Проверь ключ или код и попробуй снова.':'Не удалось проверить сохранение. Закрой другие копии приложения и проверь соединение.')
+  }finally{busy=false;panel.inert=false;find('#leave').disabled=false}
+ }
+ security.addEventListener('toggle',()=>{if(!security.open)securityView()})
+ dialog.addEventListener('cancel',e=>{if(panel.inert)e.preventDefault()})
+ dialog.addEventListener('close',securityView)
  function updateProfile(){
+  if(state!==(journal.locked?'locked':journal.protected?'on':'off'))securityView()
+  digest.hidden=!user||journal.protected
   menu.hidden=!user
   const created=user?.registration||user?.$createdAt
   find('#joined').textContent=created?'Дата регистрации — '+new Date(created).toLocaleDateString('ru-RU'):''
