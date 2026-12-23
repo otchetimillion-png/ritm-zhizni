@@ -1,4 +1,4 @@
-const name='ritm-zhizni-20',assets=['./voice.js','./pencil-32.png','./sync.js','./account.js','./sdk.js','./backup.js','./','./pencil-180.png','./pencil-192.png','./pencil-512.png','./manifest.webmanifest']
+const name='ritm-zhizni-21',assets=['./bell-192.png','./voice.js','./pencil-32.png','./sync.js','./account.js','./sdk.js','./backup.js','./','./pencil-180.png','./pencil-192.png','./pencil-512.png','./manifest.webmanifest']
 self.oninstall=e=>e.waitUntil((async()=>{
  const c=await caches.open(name)
  await Promise.all(assets.map(async path=>{
@@ -18,7 +18,7 @@ self.onfetch=e=>{
 }
 self.addEventListener('push',event=>{
  const {body,tag}=event.data.json()
- event.waitUntil(self.registration.showNotification('Ритм жизни',{body,tag,icon:'./pencil-192.png'}))
+ event.waitUntil(self.registration.showNotification('Ритм жизни',{body,tag,icon:'./bell-192.png'}))
 })
 self.addEventListener('notificationclick',event=>{
  event.notification.close()

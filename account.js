@@ -81,7 +81,7 @@
   try{msg.textContent=await action()||''}
   catch(e){
    msg.textContent=e.code===429?'Слишком много попыток. Попробуй позже.':token&&[400,401].includes(e.code)?'Проверь код или запроси новый.':'Не удалось подключиться. Проверь интернет и повтори попытку.'
-  }finally{busy=false;dialog.querySelectorAll('[role=textbox]').forEach(el=>el.inert=false);controls.forEach(el=>el.disabled=false)}
+  }finally{busy=false;dialog.querySelectorAll('[role=textbox]').forEach(el=>el.inert=false);controls.forEach(el=>el.disabled=false);lockSchedule()}
  }
  async function restore(){
   try{user=await api.get()}catch(e){if(e.code!==401)throw e;user=null}
@@ -113,18 +113,20 @@
  digest.hidden=true
  const hours=Array.from({length:24},(_,i)=>String(i).padStart(2,'0'))
  const choices=hours.map((h,i)=>`<option value="${h}">${h}:00–${hours[(i+1)%24]}:00</option>`).join('')
- digest.innerHTML=`<summary>Уведомления</summary>
- <small>Сводки по синхронизированным делам. В пустые дни уведомлений нет. При включении на этом устройстве доставка на другое отключится.</small>
+ digest.id='digest'
+ digest.innerHTML=`<summary><svg aria-hidden="true" viewBox="0 0 32 32" width="32" height="32">
+ <rect width="32" height="32" rx="10" fill="#cdf18b"/>
+ <path fill="#17191d" d="M16 5a1.5 1.5 0 0 1 1.5 1.5V7a7 7 0 0 1 5.5 7c0 3 1 4.1 2.2 6a1.4 1.4 0 0 1-1.2 2H8a1.4 1.4 0 0 1-1.2-2C8 18.1 9 17 9 14a7 7 0 0 1 5.5-7v-.5A1.5 1.5 0 0 1 16 5M13 24a3 3 0 0 0 6 0Z"/></svg>
+ Уведомления</summary>
  <form id="schedule">
+ <label class="row">На этом устройстве<input type="checkbox" aria-label="Уведомления на этом устройстве"></label>
+ <small>В пустые дни уведомлений нет.</small>
  <label class="row">Утро<select aria-label="Утро">${choices}</select></label>
  <label class="row">Вечер<select aria-label="Вечер">${choices}</select></label>
- <small></small>
- <button class="active">Включить на этом устройстве</button>
- <button type="button" class="on" hidden>Отключить сводки</button>
  </form><p role="status"></p>`
  find('#leave').before(digest)
  const schedule=digest.querySelector('form'),[am,pm]=schedule.querySelectorAll('select')
- const [enable,disable]=schedule.querySelectorAll('button')
+ const toggleDigest=schedule.querySelector('input')
  const info=digest.querySelector('p')
  const zone=Intl.DateTimeFormat().resolvedOptions().timeZone
  const pub='BBT9C28AZpOKaXoaqvXdVvd7dv5T4Rdtwf6bsQEncWhRyLnnuGSqLhADTi58CmF9yHPSg1C2rMg2kIXkFowjAp8'
@@ -134,47 +136,55 @@
  function displaySchedule(){
   digest.hidden=!user
   const cfg=user?.prefs.ritm_digest
-  disable.hidden=!cfg
+  toggleDigest.checked=cfg?.device===device
   am.value=cfg?.am||'09'
   pm.value=cfg?.pm||'18'
-  enable.hidden=!supported
-  enable.textContent=cfg?.device===device?'Сохранить время':'Включить на этом устройстве'
-  schedule.querySelector('small').textContent='Часовой пояс при сохранении — '+zone
-  info.textContent=!supported?'На iPhone открой приложение с экрана «Домой» (iOS 16.4 или новее).':cfg?'Сводки включены '+(cfg.device===device?'здесь':'на другом устройстве')+' · '+cfg.zone:''
+  info.textContent=!supported?'На iPhone открой приложение с экрана «Домой» (iOS 16.4 или новее).':''
+  lockSchedule()
  }
- async function configure(off){
+ function lockSchedule(){
+  toggleDigest.disabled=busy||!supported
+  am.disabled=pm.disabled=busy||!toggleDigest.checked
+ }
+ async function configure(off,timeOnly=false){
   if(busy)return
-  if(!off&&(!am.value||am.value>=pm.value)){info.textContent='Утро должно быть раньше вечера.';return}
+  if(!off&&am.value>=pm.value){displaySchedule();info.textContent='Утро должно быть раньше вечера.';return}
   busy=true
-  enable.disabled=disable.disabled=true
+  lockSchedule()
   info.textContent='Сохраняю…'
   try{
-   let sub
-   if(!off){
+   let sub=user.prefs.ritm_digest?.sub
+   if(!off&&!timeOnly){
     if(await Notification.requestPermission()!=='granted'){info.textContent='Разреши уведомления в настройках устройства.';return}
     const reg=await navigator.serviceWorker.ready
     sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:Uint8Array.from(atob(pub.replaceAll('-','+').replaceAll('_','/')),c=>c.charCodeAt(0))})
    }
-   const cfg=off?null:{device,am:am.value,pm:pm.value,zone,sub:sub.toJSON()}
+   const cfg=off?null:{device,am:am.value,pm:pm.value,zone,sub:timeOnly?sub:sub.toJSON()}
    user=await journal.setDigest(cfg)
    displaySchedule()
+   if(timeOnly)return
    if(off){
-    info.textContent='Сводки отключены.'
     if(supported)await unsubscribeLocal()
    }else{
     const reg=await navigator.serviceWorker.ready
-    await reg.showNotification('Ритм жизни',{body:'Сводки включены на '+am.selectedOptions[0].text+' и '+pm.selectedOptions[0].text+'.',tag:'ritm-test'})
+    await reg.showNotification('Ритм жизни',{body:'Сводки включены на '+am.selectedOptions[0].text+' и '+pm.selectedOptions[0].text+'.',icon:'./bell-192.png',tag:'ritm-test'})
    }
   }catch{info.textContent='Не удалось завершить настройку. Проверь интернет, разрешения и повтори.'}
-  finally{busy=false;enable.disabled=disable.disabled=false}
+  finally{
+   busy=false
+   const message=info.textContent
+   displaySchedule()
+   info.textContent=message
+  }
  }
  async function unsubscribeLocal(){
   const reg=await navigator.serviceWorker.getRegistration()
   const sub=await reg?.pushManager?.getSubscription()
   if(sub)await sub.unsubscribe()
  }
- schedule.onsubmit=e=>{e.preventDefault();configure(false)}
- disable.onclick=()=>configure(true)
+ schedule.onsubmit=e=>e.preventDefault()
+ toggleDigest.onchange=()=>configure(!toggleDigest.checked)
+ am.onchange=pm.onchange=()=>configure(false,true)
  dialog.addEventListener('close',()=>{digest.open=false})
  find('#leave').before(backups)
  backups.hidden=false

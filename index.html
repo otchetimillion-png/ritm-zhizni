@@ -10,6 +10,18 @@ nav button{padding-inline:3px;white-space:nowrap;min-height:44px}
 @media(max-width:365px){nav{gap:2px;padding-inline:7px;font-size:13px}}
 #speechHint{display:block;line-height:1.45}
 #schedule select{padding:9px;border:0;border-radius:10px;font:inherit;color:inherit;background:#111216;color-scheme:dark}#schedule label{margin-top:8px}#schedule small{display:block}
+#digest{margin:12px 0}
+#digest summary{cursor:pointer;display:flex;align-items:center;gap:11px;list-style:none;min-height:46px;color:#f6f5ef;font-size:16px}
+#digest summary::-webkit-details-marker{display:none}
+#digest summary:after{content:'';margin:0 7px 4px auto;width:8px;height:8px;border:solid #a1a4ac;border-width:0 1.6px 1.6px 0;transform:rotate(45deg)}
+#digest[open] summary:after{transform:rotate(225deg);margin-bottom:-4px}
+#schedule label{min-height:44px;margin:3px 0;cursor:pointer}
+#schedule small{padding-bottom:10px}
+#schedule input{appearance:none;display:grid;place-items:center;width:23px;height:23px;padding:0;margin:0 2px;border-radius:7px;border:1.5px solid #898d96;background:none}
+#schedule input:checked{background:#cdf18b;border-color:#cdf18b}
+#schedule input:checked:after{content:'';width:5px;height:11px;transform:translateY(-1px) rotate(45deg);border:solid #141518;border-width:0 2px 2px 0}
+#schedule :disabled{opacity:.55}
+#digest p:empty{display:none}
 </style>
 <main id="app"></main><small id="localStatus" role="alert" style="color:orange"></small><details hidden style="padding:12px 20px;color:#a1a4ac;font-size:14px"><summary>Резервная копия</summary><p>Файл содержит личные записи. Храни его у себя.</p><button class=on id=exportData>Сохранить копию</button><button onclick="document.getElementById('backup').click()">Импортировать</button><input hidden type=file id=backup accept=".json,application/json"></details><div style="height:calc(120px + env(safe-area-inset-bottom))" id=spacer></div><nav><button onclick="go(0)">День</button><button onclick="go(1)">Календарь</button><button onclick="go(2)">Все дела</button><button id="mic" aria-label="Создать голосом"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button><button id="plus" aria-label="Новая заметка" onclick="edit()">+</button></nav>
 <dialog id="profile" aria-labelledby="guestHeading">
