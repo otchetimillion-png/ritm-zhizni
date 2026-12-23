@@ -71,32 +71,62 @@ dialog input,textarea{font-size:max(var(--size),16px)}
 #lights,#holidayRow{display:none}
 .festive #holidayRow{display:flex}
 .festive:not(.noLights) #lights{display:block;width:100%;height:34px;pointer-events:none;margin-bottom:-9px}
-#lights{color:#697e70}
-.light #lights{color:#829488}
-#lights use{filter:drop-shadow(0 1px 5px currentColor)}
-.light #lights use{filter:saturate(1.7) brightness(.84)}
+#lights{color:#ac9056}
+#lights .gold{filter:drop-shadow(0 0 4px #ffbd4977)}
+.light #lights .gold{filter:saturate(1.3) brightness(.89)}
+.emblem{position:relative;display:inline-block;vertical-align:middle;line-height:0}
+.emblem img{display:block}
+.santa,.fir{display:none;pointer-events:none}
+.festive:not(.noLights) .santa{display:block;position:absolute;left:-9px;top:-15px;width:36px;height:24px}
+.festive:not(.noLights) .fir{display:inline-block;width:.87em;height:1.04em;margin-left:.22em;vertical-align:-.1em}
+.festive:not(.noLights) .dateRow h1{font-size:clamp(23px,8.35vw,34px);line-height:1.4}
+.festive:not(.noLights) .dateRow.month h1{font-size:clamp(20px,calc(9vw - 8px),34px)}
+.dateRow>div{flex:none}
 </style>
-<svg id="lights" aria-hidden="true" viewBox="0 0 390 34" preserveAspectRatio="none">
+<svg id="lights" aria-hidden="true" viewBox="0 0 390 38" preserveAspectRatio="none">
  <defs>
-  <g id="lamp">
-   <rect x="-2.5" y="-1" width="5" height="5" rx="1" fill="#62766b"/>
-   <path d="M-2.4 3Q-7 12 0 13Q7 12 2.4 3Z" fill="currentColor"/>
-   <ellipse cx="-1" cy="7" rx="1" ry="2.2" fill="white" opacity=".8"/>
-  </g>
+  <linearGradient id="gold" x2=".8" y2="1"><stop stop-color="#fff8b6"/><stop offset=".55" stop-color="#ffcd69"/><stop offset="1" stop-color="#ed9137"/></linearGradient>
+  <path id="star" d="M0-8 2.3-2.7 8-2.2 3.6 1.6 5 7 0 4.1-5 7-3.6 1.6-8-2.2-2.3-2.7Z" fill="url(#gold)" stroke="#ffe59e" stroke-width=".6"/>
+  <g id="ball"><rect x="-2" y="-7" width="4" height="3" rx=".8" fill="#d9b670"/><circle r="5.6" fill="currentColor"/><circle cx="-1.8" cy="-2" r="1.5" fill="#fff" opacity=".65"/></g>
+  <circle id="bead" r="2" fill="#ffe090"/>
  </defs>
- <path d="M0 1 Q97.5 26 195 1 Q292.5 26 390 1" stroke="currentColor" stroke-width="1.3" fill="none"/>
- <use href="#lamp" color="#ff968d" transform="translate(16.25 4.82) rotate(18)"/>
- <use href="#lamp" color="#ffda7c" transform="translate(48.75 10.38) rotate(-8)"/>
- <use href="#lamp" color="#cdf18b" transform="translate(81.25 13.15) rotate(6)"/>
- <use href="#lamp" color="#94dafa" transform="translate(113.75 13.15) rotate(-5)"/>
- <use href="#lamp" color="#ffd57e" transform="translate(146.25 10.38) rotate(9)"/>
- <use href="#lamp" color="#ff968d" transform="translate(178.75 4.82) rotate(-18)"/>
- <use href="#lamp" color="#cdf18b" transform="translate(211.25 4.82) rotate(18)"/>
- <use href="#lamp" color="#ffda7c" transform="translate(243.75 10.38) rotate(-8)"/>
- <use href="#lamp" color="#94dafa" transform="translate(276.25 13.15) rotate(6)"/>
- <use href="#lamp" color="#ff968d" transform="translate(308.75 13.15) rotate(-5)"/>
- <use href="#lamp" color="#ffda7c" transform="translate(341.25 10.38) rotate(9)"/>
- <use href="#lamp" color="#cdf18b" transform="translate(373.75 4.82) rotate(-18)"/>
+ <path d="M0 2 Q65 26 130 2 Q195 26 260 2 Q325 26 390 2" fill="none" stroke="currentColor" stroke-width="1.2"/>
+ <path d="M10.83 5.7V9.7" stroke="currentColor"/><use href="#ball" x="10.83" y="14.7" color="#ed635b"/>
+ <use href="#bead" x="21.67" y="8.7" class="gold"/>
+ <path d="M32.5 11.0V19.0" stroke="currentColor"/><use href="#star" x="32.5" y="24.0" class="gold"/>
+ <use href="#bead" x="43.33" y="12.7" class="gold"/>
+ <path d="M54.17 13.7V17.7" stroke="currentColor"/><use href="#ball" x="54.17" y="22.7" color="#87ce96"/>
+ <use href="#bead" x="65.0" y="14.0" class="gold"/>
+ <path d="M75.83 13.7V17.7" stroke="currentColor"/><use href="#ball" x="75.83" y="22.7" color="#ed635b"/>
+ <use href="#bead" x="86.67" y="12.7" class="gold"/>
+ <path d="M97.5 11.0V19.0" stroke="currentColor"/><use href="#star" x="97.5" y="24.0" class="gold"/>
+ <use href="#bead" x="108.33" y="8.7" class="gold"/>
+ <path d="M119.17 5.7V9.7" stroke="currentColor"/><use href="#ball" x="119.17" y="14.7" color="#87ce96"/>
+ <use href="#bead" x="130.0" y="2.0" class="gold"/>
+ <path d="M140.83 5.7V9.7" stroke="currentColor"/><use href="#ball" x="140.83" y="14.7" color="#ed635b"/>
+ <use href="#bead" x="151.67" y="8.7" class="gold"/>
+ <path d="M162.5 11.0V19.0" stroke="currentColor"/><use href="#star" x="162.5" y="24.0" class="gold"/>
+ <use href="#bead" x="173.33" y="12.7" class="gold"/>
+ <path d="M184.17 13.7V17.7" stroke="currentColor"/><use href="#ball" x="184.17" y="22.7" color="#87ce96"/>
+ <use href="#bead" x="195.0" y="14.0" class="gold"/>
+ <path d="M205.83 13.7V17.7" stroke="currentColor"/><use href="#ball" x="205.83" y="22.7" color="#ed635b"/>
+ <use href="#bead" x="216.67" y="12.7" class="gold"/>
+ <path d="M227.5 11.0V19.0" stroke="currentColor"/><use href="#star" x="227.5" y="24.0" class="gold"/>
+ <use href="#bead" x="238.33" y="8.7" class="gold"/>
+ <path d="M249.17 5.7V9.7" stroke="currentColor"/><use href="#ball" x="249.17" y="14.7" color="#87ce96"/>
+ <use href="#bead" x="260.0" y="2.0" class="gold"/>
+ <path d="M270.83 5.7V9.7" stroke="currentColor"/><use href="#ball" x="270.83" y="14.7" color="#ed635b"/>
+ <use href="#bead" x="281.67" y="8.7" class="gold"/>
+ <path d="M292.5 11.0V19.0" stroke="currentColor"/><use href="#star" x="292.5" y="24.0" class="gold"/>
+ <use href="#bead" x="303.33" y="12.7" class="gold"/>
+ <path d="M314.17 13.7V17.7" stroke="currentColor"/><use href="#ball" x="314.17" y="22.7" color="#87ce96"/>
+ <use href="#bead" x="325.0" y="14.0" class="gold"/>
+ <path d="M335.83 13.7V17.7" stroke="currentColor"/><use href="#ball" x="335.83" y="22.7" color="#ed635b"/>
+ <use href="#bead" x="346.67" y="12.7" class="gold"/>
+ <path d="M357.5 11.0V19.0" stroke="currentColor"/><use href="#star" x="357.5" y="24.0" class="gold"/>
+ <use href="#bead" x="368.33" y="8.7" class="gold"/>
+ <path d="M379.17 5.7V9.7" stroke="currentColor"/><use href="#ball" x="379.17" y="14.7" color="#87ce96"/>
+ <use href="#bead" x="390.0" y="2.0" class="gold"/>
 </svg>
 <main id="app"></main><small id="localStatus" role="alert" style="color:orange"></small><details hidden style="padding:12px 20px;color:#a1a4ac;font-size:14px"><summary>Резервная копия</summary><p>Файл содержит личные записи. Храни его у себя.</p><button class=on id=exportData>Сохранить копию</button><button onclick="document.getElementById('backup').click()">Импортировать</button><input hidden type=file id=backup accept=".json,application/json"></details><div style="height:calc(120px + env(safe-area-inset-bottom))" id=spacer></div><nav><button onclick="go(0)">День</button><button onclick="go(1)">Календарь</button><button onclick="go(2)">Все дела</button><button id="mic" aria-label="Создать голосом"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg></button><button id="plus" aria-label="Новая заметка" onclick="edit()"><svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 12h14M12 5v14"/></svg></button></nav>
 <dialog id="profile" aria-labelledby="guestHeading">
@@ -118,6 +148,22 @@ function go(p){page=p;render();scrollTo(0,0)}
 function move(n){if(page===1){let d=date(day);d.setDate(1);d.setMonth(d.getMonth()+n);day=key(d)}else day=shift(day,n*7);render()}
 function tasksDay(d){return d<today?today:d}
 function toggle(i,j){let b=notes[i].b[j];b.done=!b.done;b.at=b.done?(page===2?tasksDay(notes[i].d):day):null;save()}
+const santa=`<svg class="santa" aria-hidden="true" viewBox="0 0 36 24">
+ <path fill="#d63738" d="M3 16Q4 3 16 1Q25-1 34 14L10 19L10 10Z"/>
+ <path fill="#ff544c" d="M6 10Q15-7 30 10L13 14Q16 3 6 10"/>
+ <path fill="#ac2531" d="M7 14L15 7L11 17Z"/>
+ <g fill="#fffaf2" stroke="#d7dee5" stroke-width=".65"><circle cx="4.3" cy="16.5" r="4"/><path d="M9 16Q19 10 32 10Q36 10 35 16Q35 18 32 18Q21 17 12 23Q8 24 7 20Q6 17 9 16Z"/></g>
+</svg>`
+const fir=`<svg class="fir" aria-hidden="true" viewBox="0 0 32 38">
+ <rect x="13" y="29" width="6" height="8" rx="1.5" fill="#c7864e"/>
+ <path d="M16 8L1 30Q0 33 16 33Q32 33 31 30Z" fill="#268759"/>
+ <path d="M16 6L4 23Q3 26 16 26Q29 26 28 23Z" fill="#42ae72"/>
+ <path d="M16 5L7 17Q6 20 16 20Q26 20 25 17Z" fill="#79d38a"/>
+ <path d="M16 0L17.6 3.6 21.6 4 18.5 6.6 19.5 10.5 16 8.4 12.5 10.5 13.5 6.6 10.4 4 14.4 3.6Z" fill="#ffca55"/>
+ <g fill="#ffcf60"><circle cx="19" cy="14" r="1.7"/><circle cx="14" cy="23" r="1.8"/><circle cx="24" cy="29" r="1.8"/></g>
+ <g fill="#ff6356"><circle cx="11" cy="17" r="1.9"/><circle cx="21" cy="21" r="1.9"/><circle cx="9" cy="28" r="2"/></g>
+ <circle cx="17" cy="29" r="1.7" fill="#fff5c3"/>
+</svg>`
 function render(){
 const season=today.slice(5)
 document.documentElement.classList.toggle('festive',season>='12-15'||season<='01-10')
@@ -128,7 +174,7 @@ function line(x,i,j){
 return '<div class="task">'+'<input type=checkbox aria-label="Выполнено" '+(x.done?'checked':'')+' onchange="toggle('+i+','+j+')"><button onclick="edit('+i+','+j+')">'+esc(x.v)+'</button></div>'
 }
 let group=a=>a.map(x=>'<article class="compact">'+line(x,x.i,x.j)+'</article>').join('')
-let html='<header><b><i><img src="./pencil-180.png" width=26 style="vertical-align:middle;border-radius:7px"></i> РИТМ ЖИЗНИ</b><div class=row><button onclick="day=today;go(0)">Сегодня</button><button class=guest onclick="document.getElementById(&quot;profile&quot;).showModal()">Гость</button></div></header><div id=warning>'+warning+'</div>'
+let html='<header><b><i class="emblem"><img src="./pencil-180.png" width=26 style="vertical-align:middle;border-radius:7px">'+santa+'</i> РИТМ ЖИЗНИ</b><div class=row><button onclick="day=today;go(0)">Сегодня</button><button class=guest onclick="document.getElementById(&quot;profile&quot;).showModal()">Гость</button></div></header><div id=warning>'+warning+'</div>'
 if(window.ritmLocked){
  html+='<article><h3>Записи заблокированы</h3><button class="on" onclick="document.querySelector(\'#profile\').showModal();document.querySelector(\'#security\').open=true">Открыть безопасность</button></article>'
 }else if(page===2){
@@ -136,7 +182,7 @@ html+='<h1>Все дела</h1>'
 for(let done of [false,true]){let a=tasks.filter(x=>x.done===done);html+='<aside>'+(done?'Выполнено':'В работе')+' · '+a.length+'</aside>';for(let d of new Set(a.map(x=>x.d)))html+='<small>'+(d===today?'Сегодня':fmt(d,{dateStyle:'long'}))+'</small>'+group(a.filter(x=>x.d===d))}
 }else{
 let month=day.slice(0,7),first=page?month+'-01':day,start=shift(first,-((date(first).getDay()+6)%7))
-html+='<div class=row><h1>'+(page?fmt(day,{month:'long',year:'numeric'}).replace(/^./,x=>x.toUpperCase()):day===today?'Сегодня':fmt(day))+'</h1><div><button onclick="move(-1)">❮</button><button onclick="move(1)">❯</button></div></div><small>'+fmt(day,{dateStyle:'full'})+'</small><section>'
+html+='<div class="row dateRow'+(page?' month':'')+'"><h1>'+(page?fmt(day,{month:'long',year:'numeric'}).replace(/^./,x=>x.toUpperCase()):day===today?'Сегодня':fmt(day))+fir+'</h1><div><button onclick="move(-1)">❮</button><button onclick="move(1)">❯</button></div></div><small>'+fmt(day,{dateStyle:'full'})+'</small><section>'
 for(let k=0;k<(page?42:7);k++){let s=shift(start,k);html+='<button style="opacity:'+(page&&!s.startsWith(month)?.4:1)+'" class="'+(s===day?'active ':'')+(tasks.some(x=>!x.done&&(x.d===s||notes[x.i].d===s))?'dot':'')+'" onclick="day=shift(\''+start+'\','+k+');go(0)">'+(k<7?'<small>'+fmt(s,{weekday:'short'})+'</small>':'')+date(s).getDate()+'</button>'}
 html+='</section>'
 let a=tasks.filter(x=>x.d===day),count=a.filter(x=>x.done).length

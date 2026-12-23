@@ -234,6 +234,7 @@
  am.onchange=pm.onchange=()=>configure(false,true)
  // Newest first. Continue sequential integer versions.
  const releases=[
+  ['34','2026-12-23','Обновили гирлянду, добавили шапку на эмблему и ёлку рядом с датой.'],
   ['33','2026-12-23','Добавили новогоднюю гирлянду с 15 декабря по 10 января. Её можно выключить в «Оформлении».'],
   ['32','2026-12-23','Вернули сводки при шифровании. Устройство считает дела и делится только числами по датам.'],
   ['31','2026-12-23','Выделили поля ввода ключа и кодов в разделе «Безопасность».'],
@@ -294,7 +295,7 @@
  <details id="look"><summary>${icon('M16 6a10 10 0 1 0 0 20c4 0-2-6 4-6 9 0 7-14-4-14ZM10 16h.6M13 11.5h.6M19 11.5h.6M22 16h.6')}Оформление</summary>
  <label class="row">Тема<select id="theme"><option value="dark">Тёмная</option><option value="light">Светлая</option></select></label>
  <div class="row">Акцент<div id="swatches">${colors.map(([title,c],i)=>`<button type="button" aria-label="${title}" style="--swatch:${c}"></button>`).join('')}</div></div>
- <label class="row" id="holidayRow">Новогодняя гирлянда<input id="holiday" type="checkbox" checked></label>
+ <label class="row" id="holidayRow">Новогодний декор<input id="holiday" type="checkbox" checked></label>
  <label class="row">Текст<select id="fontSize"><option value="15">Мелкий</option><option value="16">Обычный</option><option value="18">Крупный</option></select></label>
  </details>
  <button id="shareApp" type="button">${icon('M16 19V5m-5 5 5-5 5 5M11 15H8v10h16V15h-3')}Поделиться приложением</button>
