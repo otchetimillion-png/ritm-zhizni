@@ -78,14 +78,14 @@ const rescueUI=(()=>{
   }catch{failed.add(journal.scope)}
   return tail
  }
- function button(title,fn,style='on'){
+ function button(title,fn,style='on',parent=body){
   const el=document.createElement('button')
   el.type='button';el.className=style;el.textContent=title
   el.onclick=()=>{if(valid())fn()}
-  body.append(el);return el
+  parent.append(el);return el
  }
- function text(value,tag='p'){
-  const el=document.createElement(tag);el.textContent=value;body.append(el);return el
+ function text(value,tag='p',parent=body){
+  const el=document.createElement(tag);el.textContent=value;parent.append(el);return el
  }
  function clear(){
   generation++;msg.textContent='';body.replaceChildren();dialog.scrollTop=0
@@ -95,26 +95,32 @@ const rescueUI=(()=>{
  async function home(){
   clear()
   const ticket=generation
-  text('До 10 последних непустых версий на этом устройстве. При очистке данных сайта они исчезнут. Для переноса сохрани файл отдельно.')
-  text(journal.protected?'Файл откроется в этом же аккаунте. Сохрани ключ шифрования отдельно от файла.':'Копии и файл содержат открытый текст. Храни их в безопасном месте.')
-  button('Сохранить текущие записи в файл',download,'active').disabled=!notes.length
-  button('Открыть файл копии',()=>backup.click()).id='pickBackup'
-  text('На этом устройстве','h4')
+  text('Автоматические копии','h4')
+  text('Здесь хранятся до 10 последних непустых версий записей. При очистке данных сайта на этом устройстве копии исчезнут.')
+  const history=document.createElement('div')
+  const settings=document.createElement('details')
+  settings.id='recoverySettings'
+  body.append(history,settings)
+  text('Дополнительные настройки','summary',settings)
+  text(journal.protected?'Файл зашифрован и откроется в этом же аккаунте. Храни резервный ключ отдельно.':'Файл содержит записи без шифрования. Храни его в безопасном месте.','p',settings)
+  button('Сохранить текущие записи в файл',download,'active',settings).disabled=!notes.length
+  button('Открыть файл копии',()=>backup.click(),'on',settings).id='pickBackup'
+  settings.ontoggle=()=>{if(settings.open)settings.scrollIntoView({block:'nearest'})}
   try{
    await tail
    if(ticket!==generation||!valid())return
    const list=await transaction(owner)
    if(ticket!==generation||!valid())return
    if(journal.protected&&list.some(i=>!i.sealed))info('Есть старые незашифрованные копии. Освободи место и открой приложение снова.')
-   else if(failed.has(owner))info('Не удалось обновить автоматическую копию. Сохрани файл отдельно.')
-   if(!list.length)text('Копии появятся после сохранения записей.')
+   else if(failed.has(owner))info('Не удалось обновить автоматическую копию. Сохрани файл в дополнительных настройках.')
+   if(!list.length)text('Копии появятся после сохранения записей.','p',history)
    for(const [i,item] of list.entries()){
-    const btn=button(stamp(item.time),()=>inspect(item),'version')
+    const btn=button(stamp(item.time),()=>inspect(item),'version',history)
     const hint=document.createElement('small')
     hint.textContent=i?'Версия −'+i+' ›':'Последняя ›'
     btn.append(hint)
    }
-  }catch{if(ticket===generation)info('Локальные копии недоступны. Можно сохранить или открыть файл.')}
+  }catch{if(ticket===generation)info('Локальные копии недоступны. Файлы доступны в дополнительных настройках.')}
  }
  function open(){
   if(!journal.available)return

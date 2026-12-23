@@ -105,6 +105,7 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
   if t.is_visible('#security summary') and not t.evaluate('document.querySelector("#security").open'):
    t.click('#security summary')
   t.click('#recoveryButton')
+  assert not t.is_visible('#pickBackup')
  def leave(t):
   t.click('#closeRescue');t.click('#leave')
  s={};a=page(s)
@@ -125,6 +126,9 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
  assert a.evaluate("""new Promise(resolve=>{const r=indexedDB.open('ritm.recovery')
   r.onsuccess=()=>{const q=r.result.transaction('history').objectStore('history').get('account:demo')
   q.onsuccess=()=>resolve(q.result.length>=3&&q.result.every(n=>n.sealed&&n.data.startsWith('E1.')))}})""")
+ assert not a.is_visible('#pickBackup') and not a.is_visible('#rescueBody button.active')
+ a.click('#recoverySettings summary')
+ assert a.is_visible('#pickBackup') and a.is_visible('.version')
  with a.expect_download() as dl:a.click('#rescueBody button.active')
  path=Path(td,'copy.json');dl.value.save_as(path)
  assert 'Прогулка' not in path.read_text() and key not in path.read_text() and json.loads(path.read_text())['sealed']
@@ -135,18 +139,18 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
  c=page(s);c.click('.guest')
  if not c.is_visible('[data-action=unlock]'):c.click('#security summary')
  c.fill('#vaultPanel input',key);c.click('[data-action=unlock]');c.wait_for_selector('[data-action=reveal]');c.click('#leave')
- recovery(c);c.set_input_files('#backup',path);c.wait_for_selector('#restoreList')
+ recovery(c);c.click('#recoverySettings summary');c.set_input_files('#backup',path);c.wait_for_selector('#restoreList')
  assert c.evaluate('notes.length')==1 and c.locator('#restoreList input').count()==2
  c.locator('#restoreList input').first.uncheck();c.click('#applyRestore')
  assert c.evaluate('notes.length===2 && notes.some(n=>n.b[0].v==="Билеты")')
- leave(c);synced(c);recovery(c);c.set_input_files('#backup',path);c.wait_for_selector('#restoreList')
+ leave(c);synced(c);recovery(c);c.click('#recoverySettings summary');c.set_input_files('#backup',path);c.wait_for_selector('#restoreList')
  assert c.locator('#restoreList input').count()==1
- c.click('#applyRestore');leave(c);synced(c);recovery(c);c.set_input_files('#backup',path)
+ c.click('#applyRestore');leave(c);synced(c);recovery(c);c.click('#recoverySettings summary');c.set_input_files('#backup',path)
  c.get_by_text('Добавлять нечего',exact=False).wait_for()
  assert c.evaluate('notes.length')==3
  print('Encrypted history migration, export, second browser, selective restore and deduplication OK')
  leave(c);recovery(c)
- c.set_input_files('#backup',dict(name='bad.json',mimeType='application/json',buffer=b'{'))
+ c.click('#recoverySettings summary');c.set_input_files('#backup',dict(name='bad.json',mimeType='application/json',buffer=b'{'))
  c.get_by_text('Файл повреждён',exact=False).wait_for()
  assert c.evaluate('notes.length')==3
  leave(c)
@@ -158,7 +162,7 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
  c.click('.guest');c.click('#logout');c.wait_for_function("journal.scope==='guest'");c.click('#leave')
  recovery(c);c.get_by_text('Копии появятся',exact=False).wait_for()
  assert c.locator('.version').count()==0
- c.set_input_files('#backup',path);c.fill('#rescueBody input',key)
+ c.click('#recoverySettings summary');c.set_input_files('#backup',path);c.fill('#rescueBody input',key)
  c.click('#rescueBody button.active');c.get_by_text('Проверь ключ, аккаунт',exact=False).wait_for()
  assert c.evaluate('notes.length')==0
  print('Guest has no access to account history or encrypted file OK')
