@@ -1,4 +1,4 @@
-// The profile remains authoritative. Never import table rows into the live journal here.
+// Only authenticated rows from the current owner and generation can participate in reconciliation.
 const journalTable=(()=>{
  const path='/tablesdb/6b2aeae4002dec3202db/tables/6b2bfb5b00023ef2c3d8/rows'
  const json=JSON.stringify
@@ -11,7 +11,7 @@ const journalTable=(()=>{
   if(n.deleted!==true)entries([n])
   if(n.clocks!==undefined&&(!Array.isArray(n.clocks)||n.clocks.length!==3||!n.clocks.every(Number.isFinite)))throw Error('format')
  }
- async function seed(api,owner,records,key,guard,merge,limit=Infinity){
+ async function snapshot(api,owner,records,key,guard){
   if(!owner||!key||key.length!==32)throw Error('session')
   const rights=['read','update','delete'].map(op=>op+'("user:'+owner+'")')
   const client=api.client
@@ -46,7 +46,7 @@ const journalTable=(()=>{
      const id=row.$id
      if(!Array.isArray(row.$permissions)||row.$permissions.length!==rights.length||
         !rights.every(r=>row.$permissions.includes(r)))throw Error('permissions')
-     if(typeof id!=='string'||(cursor&&id<=cursor))throw Error('page')
+     if(typeof id!=='string'||!id||(cursor&&id<=cursor))throw Error('page')
      cursor=id
      if(typeof row.payload!=='string'||!/^V2\.[0-9a-f]{16}\.E1\./.test(row.payload))throw Error('format')
      if(!row.payload.startsWith('V2.'+scope+'.')){
@@ -61,11 +61,32 @@ const journalTable=(()=>{
     if(page.rows.length<size)break
    }
    guard()
-   // Never replace a newer table version or discard a concurrent field edit.
-   if(json(merge(records,[...versions.values()]))!==json(records))throw Error('diverged')
    return versions
   }
-  const existing=await read()
+  return {expected,read,request,scope,context,rights}
+ }
+ // No write or repair here. Return only rows read from this generation, in source order.
+ async function readVerified(api,owner,records,key,guard){
+  const {expected,read}=await snapshot(api,owner,records,key,guard)
+  const versions=await read()
+  if(versions.size!==expected.size)throw Error('count')
+  return Array.from(expected,([id,source])=>{
+   const row=versions.get(id)
+   if(!row||json(row)!==json(source))throw Error('mismatch')
+   return row
+  })
+ }
+ async function seed(api,owner,records,key,guard,merge,limit=Infinity){
+  const {expected,read:fetchRows,request,scope,context,rights}=await snapshot(api,owner,records,key,guard)
+  // A stale profile write may omit rows already committed by a closed device.
+  // Never patch over them. Hand back the union for a new guarded profile sync.
+  function conflict(versions){
+   const union=merge(records,[...versions.values()])
+   return json(union)===json(records)?null:union
+  }
+  const existing=await fetchRows()
+  const initial=conflict(existing)
+  if(initial)return {reconcile:initial}
   let created=0,written=0
   for(const [id,n] of expected){
    const old=existing.get(id)
@@ -80,10 +101,25 @@ const journalTable=(()=>{
    }
    written++
   }
-  const verified=written?await read():existing
+  const verified=written?await fetchRows():existing
+  const concurrent=written&&conflict(verified)
+  if(concurrent)return {reconcile:concurrent}
   for(const [id,n] of expected)if(json(verified.get(id))!==json(n))throw Error('incomplete')
   guard()
   return {created,verified:records.length}
  }
- return {seed}
+ // Recovery drill only. A trusted checkpoint must come from outside the table.
+ async function checkpoint(records){
+  const ordered=[...records].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)
+  return digest(new TextEncoder().encode(json(ordered)))
+ }
+ async function recoverVerified(api,owner,key,guard,expectedHash){
+  if(!/^[a-f0-9]{64}$/.test(expectedHash))throw Error('checkpoint')
+  const {read}=await snapshot(api,owner,[],key,guard)
+  const records=[...(await read()).values()]
+  if(!records.length||await checkpoint(records)!==expectedHash)throw Error('incomplete')
+  guard()
+  return records.sort((a,b)=>b.created-a.created||a.id.localeCompare(b.id))
+ }
+ return {seed,readVerified,checkpoint,recoverVerified}
 })()

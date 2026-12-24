@@ -1,5 +1,5 @@
 """Run with python protection.py /path/to/ritm-pages (Playwright + Chromium). Synthetic data only."""
-import sys, tempfile, shutil, threading, functools, json, gzip, base64, random, string
+import time, sys, tempfile, shutil, threading, functools, json, gzip, base64, random, string
 from pathlib import Path
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
@@ -95,9 +95,15 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
   t.evaluate('window.pauseWrite=true');add(t,v);t.wait_for_function('window.pendingWrite')
  for t in (a,c):
   t.evaluate('window.pauseWrite=false;release()');synced(t)
- a.wait_for_function('notes.length===2')
- a.wait_for_function("""async()=>{const p=await cloudRead();const stream=new Blob([Uint8Array.from(atob(p.ritm_v1),c=>c.charCodeAt(0))]).stream().pipeThrough(new DecompressionStream('gzip'));return (await new Response(stream).json()).length===2}""")
- assert len(read(s))==2
+ # An async predicate can resolve to false before the profile write completes.
+ # Check the shared store itself, then require convergence of both browser views.
+ deadline=time.monotonic()+12
+ while time.monotonic()<deadline and len(read(s))!=2:
+  a.wait_for_timeout(100)
+ for t in (a,c):
+  t.wait_for_function("notes.map(n=>n.b[0].v).sort().join(',')==='A,B'",timeout=35000)
+  synced(t)
+ assert sorted(n['b'][0]['v'] for n in read(s))==['A','B']
  print('concurrent adds with both clients kept open OK')
  a.close();c.close()
  def recovery(t):
@@ -218,6 +224,7 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
   c.evaluate('items=>{window.interrupt=false;window.table=new Map(items)}',a.evaluate('[...table]'))
   a.close()
   c.evaluate('journal.sync()');verified(c)
+  assert not c.evaluate('journal.readTrial || journal.trialMessage')
   assert c.evaluate('logWrites')==['post']
   rows=c.evaluate('[...table.values()]')
   assert len(rows)==2 and all(sorted(r['$permissions'])==sorted(f'{op}("user:demo")' for op in ('read','update','delete')) for r in rows)
@@ -251,11 +258,23 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
    const run=()=>journalTable.seed(api,'demo',records,key,()=>{},merge)
    const result=await run()
    if(result.verified!==150||rows.size!==150||(await run()).created!==0)throw Error('pagination')
+   const verify=(source=records)=>journalTable.readVerified(api,'demo',source,key,()=>{})
+   const copy=await verify()
+   if(JSON.stringify(copy)!==JSON.stringify(records)||copy[0]===records[0])throw Error('read')
+   const rejects=async(source,reason)=>{
+    if(await verify(source).then(()=>false,e=>e.message)!==reason)throw Error('expected '+reason)
+   }
+   await rejects(records.slice(1),'count')
+   await rejects([...records,{...records[0],id:'missing'}],'count')
+   await rejects([{...records[0],ts:999},...records.slice(1)],'mismatch')
+   await rejects([{...records[0],deleted:true},...records.slice(1)],'mismatch')
    const first=[...rows.values()][0]
    first.$permissions.push('read("any")')
+   await rejects(records,'permissions')
    if(await run().then(()=>false,e=>e.message)!=='permissions')throw Error('acl')
    first.$permissions.pop()
    first.payload='J2.{}'
+   await rejects(records,'format')
    if(await run().then(()=>false,e=>e.message)!=='format')throw Error('format')
   }''',secure)
   print('150 records over 64 KB, cursor pagination OK',secure)

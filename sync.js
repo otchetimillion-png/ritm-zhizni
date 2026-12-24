@@ -246,6 +246,50 @@ const journal=(()=>{
  }
  let api,account=''
  function queue(){clearTimeout(timer);timer=setTimeout(sync,550)}
+ // One successful trial per unlocked session. Never delay pending edits.
+ const pilotHash='fefc593ebb56f0164e93fbc772e12bf0e7abfa06331ec4bfc16ac10dfcca78fc'
+ let trial='',pilotOwner='',trialRetry=0
+ async function pilotFor(owner){
+  if(!crypto.subtle)return false
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('ritm-39:'+owner))
+  return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('')===pilotHash
+ }
+ function pilotActive(owner){
+  return !!owner&&owner===pilotOwner&&localStorage.getItem('ritm.disableTrial')!==owner
+ }
+ function trialMessage(){
+  if(!pilotActive(uid)||locked||loading)return ''
+  if(trial==='verified')return 'Пробное чтение из новой базы прошло успешно.'
+  if(trial==='fallback')return 'Используем прежнюю базу. Повторим проверку позже.'
+  return 'Пробное чтение ожидает синхронизации.'
+ }
+ function setTrial(value){
+  trial=value
+  trialRetry=value==='fallback'?Date.now()+60000:0
+  const el=document.querySelector('#trialStatus')
+  if(el)el.textContent=trialMessage()
+ }
+ async function trialRead(owner,prefs,source,stale){
+  if(!pilotActive(owner)||trial==='verified'||Date.now()<trialRetry||!source.length||pending())return source
+  const keyAtStart=secret
+  let timer,expired=false
+  const guard=()=>{
+   if(expired||stale()||secret!==keyAtStart||locked||loading||pending()||!navigator.onLine||
+      localStorage.getItem(active)!==owner||!pilotActive(owner))throw Error('stale')
+  }
+  try{
+   guard()
+   const key=keyAtStart||vault.read(prefs.ritm_bridge)
+   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),2500)})
+   const result=await Promise.race([journalTable.readVerified(api,owner,source,key,guard),timeout])
+   guard()
+   setTrial('verified')
+   return result
+  }catch{
+   if(!stale()&&!locked&&secret===keyAtStart)setTrial('fallback')
+   return source
+  }finally{expired=true;clearTimeout(timer)}
+ }
  async function sync(){
   if(!uid||uid!==account||running||editor.open||loading||locked)return
   if(!navigator.onLine){if(pending())label(waiting);return}
@@ -271,7 +315,15 @@ const journal=(()=>{
     if(stale())return
     draw()
    }
-   const remote=await decode(s,secret)
+   const source=await decode(s,secret)
+   if(stale())return
+   if(!pilotOwner&&await pilotFor(owner)){
+    if(stale())return
+    pilotOwner=owner
+    setTrial('')
+   }
+   if(stale())return
+   const remote=await trialRead(owner,me.prefs,source,stale)
    if(stale())return
    const combined=merge(rows,remote,readLocal())
    const json=JSON.stringify(combined)
@@ -415,14 +467,15 @@ const journal=(()=>{
   }finally{running=false;queue()}
  }
  // Copy only a profile snapshot that has completed normal synchronization.
- // The mirror has its own lifecycle. It never keeps running=true, resets the
- // primary pending flag, writes preferences or changes the live journal.
+ // Only the pilot can queue a repair after verifying a conflicting snapshot.
  function reportMirror(message){
   mirrorMessage=message
   const el=document.querySelector('#mirrorStatus')
   if(el)el.textContent=message
  }
  function resetMirror(){
+  pilotOwner=''
+  setTrial('')
   clearTimeout(mirrorTimer)
   mirrorJob=null;mirrorDone='';mirrorUntil=0;mirrorFailures=0
   reportMirror('')
@@ -452,6 +505,25 @@ const journal=(()=>{
    guard()
    if(latest.$id!==owner||latest.prefs.ritm_v1!==source||
       latest.prefs.ritm_bridge!==bridge||latest.prefs.ritm_secure!==prefs.ritm_secure)throw Error('stale')
+   if(result.reconcile){
+    if(!pilotActive(owner))throw Error('diverged')
+    // No await between the final state checks and saving the repair locally.
+    // Retry through ordinary sync so profile size, digest and revision checks apply.
+    if(running||editor.open||JSON.stringify(rows)!==JSON.stringify(data))throw Error('stale')
+    const next=merge(rows,readLocal(),result.reconcile)
+    if(JSON.stringify(next)===JSON.stringify(rows))throw Error('mismatch')
+    const prior=notes
+    const token=id()
+    localStorage.setItem(marker(),token)
+    try{writeLocal(next)}catch(e){
+     if(localStorage.getItem(marker())===token)localStorage.removeItem(marker())
+     throw e
+    }
+    rows=next;revision++;mirrorDone='';mirrorUntil=0;mirrorFailures=0
+    queue()
+    draw();rescueUI.capture(prior,notes)
+    throw Error('stale')
+   }
    return true
   }
   reportMirror('Перенос записей…')
@@ -477,7 +549,7 @@ const journal=(()=>{
    }
   })
  }
- return {get mirrorStatus(){return mirrorMessage},change,retry,pending,
+ return {get trialMessage(){return trialMessage()},get readTrial(){return trial},get mirrorStatus(){return mirrorMessage},change,retry,pending,
   get scope(){return uid?'account:'+uid:'guest'},
   get available(){return !locked&&!loading&&(localStorage.getItem(active)||'')===uid},
   get locked(){return locked},get protected(){return locked||!!secret},
