@@ -1,5 +1,5 @@
 """python tests/two_devices.py — isolated Chromium profiles, in-memory Appwrite double."""
-import hashlib, re, sys, functools, shutil, tempfile, threading
+import sys, functools, shutil, tempfile, threading
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -75,26 +75,87 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
     for f in Path(__file__).resolve().parents[1].iterdir():
         if f.is_file() and f.name!='sdk.js':
             shutil.copy(f,td)
-    # Allow only the synthetic account in the ephemeral test build.
-    script=Path(td,'sync.js')
-    digest=hashlib.sha256(b'ritm-39:demo').hexdigest()
-    script.write_text(re.sub("const pilotHash='[0-9a-f]{64}'",f"const pilotHash='{digest}'",script.read_text()))
     Path(td,'sdk.js').write_text(sdk)
     server=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(Handler,directory=td))
     threading.Thread(target=server.serve_forever,daemon=True).start()
     url=f'http://127.0.0.1:{server.server_port}/'
     browser=pw.chromium.launch(executable_path=shutil.which('chromium'))
     phone=device(True)
-    phone.click('.guest');phone.click('#security summary');phone.click('[data-action=start]')
-    key=phone.input_value('#vaultPanel textarea')
-    phone.click('[data-action=confirm]');phone.fill('#vaultPanel input',key);phone.click('[data-action=enable]')
-    phone.wait_for_selector('[data-action=reveal]');phone.click('#leave')
+    if '--plain' not in sys.argv:
+        phone.click('.guest');phone.click('#security summary');phone.click('[data-action=start]')
+        key=phone.input_value('#vaultPanel textarea')
+        phone.click('[data-action=confirm]');phone.fill('#vaultPanel input',key);phone.click('[data-action=enable]')
+        phone.wait_for_selector('[data-action=reveal]');phone.click('#leave')
     add(phone,'Shared');checked(phone)
+    if '--quota' in sys.argv:
+        import json
+        assert '--plain' in sys.argv
+        bridge=prefs['ritm_bridge']
+        prefs['padding']=''
+        prefs['padding']='x'*(63999-len(json.dumps(prefs,separators=(',',':'))))
+        old_backup=prefs['ritm_v1']
+        add(phone,'Quota test')
+        phone.wait_for_function("document.querySelector('#localStatus').textContent.includes('заполнено')")
+        assert prefs['ritm_bridge']==bridge and prefs['ritm_v1']==old_backup
+        assert phone.evaluate('journal.pending()') and len(table)==3
+        del prefs['padding']
+        phone.evaluate('journal.sync()')
+        checked(phone)
+        assert prefs['ritm_bridge']==bridge and prefs['ritm_v1']!=old_backup
+        print('PASS existing bridge preserved at quota and backup repaired on retry')
+        phone.click('.guest');phone.click('#security summary');phone.click('[data-action=start]')
+        key=phone.input_value('#vaultPanel textarea')
+        phone.click('[data-action=confirm]');phone.fill('#vaultPanel input',key);phone.click('[data-action=enable]')
+        phone.wait_for_selector('[data-action=reveal]');phone.click('#leave')
+        checked(phone)
+        assert 'ritm_bridge' not in prefs and len(table)==5
+        assert prefs['ritm_v1'].startswith('E1.') and phone.evaluate('notes.length===2')
+        print('PASS switching to encryption after migration retained both tasks')
+        browser.close()
+        server.shutdown()
+        sys.exit(0)
+    if '--upgrade' in sys.argv:
+        # Simulate the old background mirror with one row and a newer profile.
+        phone.context.set_offline(True)
+        profile=phone.evaluate("""async()=>{
+          const records=structuredClone(notes)
+          for(let i=1;i<=19;i++){
+            const item=structuredClone(notes[0])
+            item.id='legacy'+i
+            item.created-=i
+            item.b[0].v='Legacy '+i
+            records.push(item)
+          }
+          records.push({id:'removed',created:1,ts:2,deleted:true})
+          const bytes=await new Response(new Blob([JSON.stringify(records)]).stream()
+             .pipeThrough(new CompressionStream('gzip'))).arrayBuffer()
+          const packed=btoa(String.fromCharCode(...new Uint8Array(bytes)))
+          return journal.recovery?vault.seal(vault.read(journal.recovery),'cloud:demo',packed):packed
+        }""")
+        phone.close()
+        prefs['ritm_v1']=profile
+        table.pop(next(k for k in table if k.startswith('manifest.')))
+        old=dict(table)
+        saved=dict(prefs)
+        assert len(old)==1
     pc=device(False)
-    pc.click('.guest')
-    if not pc.is_visible('[data-action=unlock]'):pc.click('#security summary')
-    pc.fill('#vaultPanel input',key);pc.click('[data-action=unlock]')
-    pc.wait_for_selector('[data-action=reveal]');pc.click('#leave')
+    if '--plain' not in sys.argv:
+        pc.click('.guest')
+        if not pc.is_visible('[data-action=unlock]'):pc.click('#security summary')
+        pc.fill('#vaultPanel input',key);pc.click('[data-action=unlock]')
+        pc.wait_for_selector('[data-action=reveal]');pc.click('#leave')
+    if '--upgrade' in sys.argv:
+        expected={'Shared':False,**{'Legacy '+str(i):False for i in range(1,20)}}
+        state(pc,expected)
+        assert len(table)==22 and prefs==saved and all(table[i]==old[i] for i in old)
+        assert pc.evaluate("journal.readTrial==='verified'")
+        pc.reload()
+        state(pc,expected)
+        assert len(table)==22 and prefs==saved
+        print('PASS upgrade from partial legacy mirror, two batches, 20 visible, one deletion, unchanged backup')
+        browser.close()
+        server.shutdown()
+        sys.exit(0)
     state(pc,{'Shared':False})
     if '--primary' in sys.argv:
         phone.close()
@@ -105,12 +166,13 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
         assert len(table)==3 and prefs==saved and pc.evaluate('journal.pending()')
         pc.close()
         fresh=device(True)
-        fresh.click('.guest')
-        if not fresh.is_visible('[data-action=unlock]'):fresh.click('#security summary')
-        fresh.fill('#vaultPanel input',key)
-        fresh.click('[data-action=unlock]')
-        fresh.wait_for_selector('[data-action=reveal]')
-        fresh.click('#leave')
+        if '--plain' not in sys.argv:
+            fresh.click('.guest')
+            if not fresh.is_visible('[data-action=unlock]'):fresh.click('#security summary')
+            fresh.fill('#vaultPanel input',key)
+            fresh.click('[data-action=unlock]')
+            fresh.wait_for_selector('[data-action=reveal]')
+            fresh.click('#leave')
         state(fresh,{'Shared':False,'Only in new DB':False})
         assert prefs!=saved and len(table)==3
         print('PASS primary committed first, writer closed, new device repaired stale backup')
@@ -140,10 +202,10 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
         sys.exit(0)
     pc.wait_for_function("journal.readTrial==='verified'")
     pc.click('.guest')
-    assert 'Версия 40' in pc.locator('#profile').text_content()
+    assert 'Версия 41' in pc.locator('#profile').text_content()
     assert 'как основная' in pc.locator('#trialStatus').text_content()
     pc.click('#leave')
-    print('PASS automatic pilot and profile status')
+    print('PASS automatic rollout and profile status')
     add(pc,'Desktop');checked(pc)
     state(phone,{'Desktop':False,'Shared':False})
     print('PASS desktop -> open mobile via automatic sync')
@@ -171,7 +233,8 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
     expected['Mobile']=False
     state(pc,expected);state(phone,expected)
     assert len(table)==6 and all(r['payload'].startswith('V2.') for r in table.values())
-    assert prefs['ritm_v1'].startswith('E1.')
+    assert prefs['ritm_v1'].startswith('E1.')==('--plain' not in sys.argv)
+    assert ('ritm_bridge' in prefs)==('--plain' in sys.argv)
     for t in (phone,pc):
         t.reload();state(t,expected)
     print('PASS desktop offline delete, mobile add, both reload, 4 visible + 1 deletion')

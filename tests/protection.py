@@ -172,9 +172,10 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
  c.click('#rescueBody button.active');c.get_by_text('Проверь ключ, аккаунт',exact=False).wait_for()
  assert c.evaluate('notes.length')==0
  print('Guest has no access to account history or encrypted file OK')
- # Install an isolated TablesDB mock after the v37 journal has been written.
+ # Exercise the explicit legacy rollback path with a non-transactional mock.
  def attach(t):
   t.evaluate("""()=>{
+   localStorage.setItem('ritm.disableTrial','demo')
    window.table=new Map()
    window.interrupt=true
    window.logWrites=[]

@@ -90,10 +90,10 @@ const journal=(()=>{
  async function decode(s,k){
   return unpack(encrypted(s)?vault.open(k,'cloud:'+uid,s):s)
  }
- function checkSize(prefs){
+ function checkSize(prefs,bootstrap=false){
   const tooLarge=()=>new Blob([JSON.stringify(prefs)]).size>64000
-  // Primary edits always take precedence over staging metadata.
-  if(prefs.ritm_bridge&&tooLarge())delete prefs.ritm_bridge
+  // An existing bridge is required to read the primary rows. Only defer a new one.
+  if(bootstrap&&prefs.ritm_bridge&&tooLarge())delete prefs.ritm_bridge
   if(tooLarge())throw Error('limit')
  }
  async function change(mode,k){
@@ -111,7 +111,7 @@ const journal=(()=>{
    const s=me.prefs.ritm_v1
    const enabling=mode==='enable',unlocking=mode==='unlock'
    const recovery=unlocking&&!s&&!me.prefs.ritm_off&&!me.prefs.ritm_bridge&&
-    await pilotFor(owner)&&localStorage.getItem('ritm.disableTrial')!==owner
+    primaryEnabled(owner)
    check()
    const reverted=unlocking&&!encrypted(s)&&s&&!me.prefs.ritm_secure&&me.prefs.ritm_off&&
     vault.open(k,'disable:'+owner,me.prefs.ritm_off)==='confirmed'
@@ -261,51 +261,22 @@ const journal=(()=>{
  }
  let api,account=''
  function queue(){clearTimeout(timer);timer=setTimeout(sync,550)}
- // One successful trial per unlocked session. Never delay pending edits.
- const pilotHash='fefc593ebb56f0164e93fbc772e12bf0e7abfa06331ec4bfc16ac10dfcca78fc'
- let trial='',pilotOwner='',trialRetry=0
- async function pilotFor(owner){
-  if(!crypto.subtle)return false
-  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('ritm-39:'+owner))
-  return Array.from(new Uint8Array(hash),n=>n.toString(16).padStart(2,'0')).join('')===pilotHash
- }
- function pilotActive(owner){
-  return !!owner&&owner===pilotOwner&&localStorage.getItem('ritm.disableTrial')!==owner
+ let trial=''
+ function primaryEnabled(owner){
+  return !!owner&&owner===account&&owner===uid&&!!api?.client&&
+   !!crypto.subtle&&localStorage.getItem('ritm.disableTrial')!==owner
  }
  function trialMessage(){
-  if(!pilotActive(uid)||locked||loading)return ''
-  if(secret&&pending())return 'Ожидаем подтверждения синхронизации.'
-  if(trial==='verified'&&secret)return 'Новая база подключена как основная.'
-  if(trial==='verified')return 'Пробное чтение из новой базы прошло успешно.'
+  if(!primaryEnabled(uid)||locked||loading)return ''
   if(trial==='fallback')return 'Переход приостановлен. Повторим синхронизацию автоматически.'
-  return 'Пробное чтение ожидает синхронизации.'
+  if(pending())return 'Ожидаем подтверждения синхронизации.'
+  if(trial==='verified')return 'Новая база подключена как основная.'
+  return ''
  }
  function setTrial(value){
   trial=value
-  trialRetry=value==='fallback'?Date.now()+60000:0
   const el=document.querySelector('#trialStatus')
   if(el)el.textContent=trialMessage()
- }
- async function trialRead(owner,prefs,source,stale){
-  if(!pilotActive(owner)||trial==='verified'||Date.now()<trialRetry||!source.length||pending())return source
-  const keyAtStart=secret
-  let timer,expired=false
-  const guard=()=>{
-   if(expired||stale()||secret!==keyAtStart||locked||loading||pending()||!navigator.onLine||
-      localStorage.getItem(active)!==owner||!pilotActive(owner))throw Error('stale')
-  }
-  try{
-   guard()
-   const key=keyAtStart||vault.read(prefs.ritm_bridge)
-   const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('timeout')),2500)})
-   const result=await Promise.race([journalTable.readVerified(api,owner,source,key,guard),timeout])
-   guard()
-   setTrial('verified')
-   return result
-  }catch{
-   if(!stale()&&!locked&&secret===keyAtStart)setTrial('fallback')
-   return source
-  }finally{expired=true;clearTimeout(timer)}
  }
  const recoveredNotice='Старый журнал недоступен. Изменения пока сохраняются только на этом устройстве.'
  async function sync(){
@@ -320,7 +291,7 @@ const journal=(()=>{
    if(stale())return
    if(me.$id!==owner)throw Error('session')
    const s=me.prefs.ritm_v1
-   if(!s&&!me.prefs.ritm_off&&!me.prefs.ritm_bridge&&await pilotFor(owner)&&
+   if(!s&&!me.prefs.ritm_off&&!me.prefs.ritm_bridge&&primaryEnabled(owner)&&
       (secret||me.prefs.ritm_secure||await journalTable.hasRows(api))){
     if(stale())return
     if(!secret)lock()
@@ -342,15 +313,8 @@ const journal=(()=>{
    }
    const source=await decode(s,secret)
    if(stale())return
-   if(!pilotOwner&&await pilotFor(owner)){
-    if(stale())return
-    pilotOwner=owner
-    setTrial('')
-   }
-   if(stale())return
-   const primary=secret&&pilotActive(owner)
-   const remote=primary?source:await trialRead(owner,me.prefs,source,stale)
-   if(stale())return
+   const primary=primaryEnabled(owner)&&!!(secret||me.prefs.ritm_bridge)
+   const remote=source
    let combined=merge(rows,remote,readLocal())
    if(primary&&combined.length){
     // Read every generation-matching row before updating the legacy backup.
@@ -359,14 +323,14 @@ const journal=(()=>{
     let expired=false,deadline
     const guard=()=>{
      if(expired||stale()||secret!==currentKey||locked||loading||!navigator.onLine||
-        !pilotActive(owner)||localStorage.getItem(active)!==owner||
+        !primaryEnabled(owner)||localStorage.getItem(active)!==owner||
         token!==localStorage.getItem(marker()))throw Error('stale')
     }
     const publish=async()=>{
      if(typeof journalTable.hasRows!=='function')throw Error('old-client')
      for(let attempt=0;attempt<4;attempt++){
       guard()
-      const result=await journalTable.seed(api,owner,combined,currentKey,guard,merge,15,true,true,
+      const result=await journalTable.seed(api,owner,combined,currentKey||vault.read(me.prefs.ritm_bridge),guard,merge,15,true,true,
        localStorage.getItem('ritm.primary.'+owner),source)
       guard()
       if(result.reconcile){combined=merge(combined,result.reconcile);continue}
@@ -382,6 +346,10 @@ const journal=(()=>{
      guard()
     }catch(err){
      if(stale()||err.message==='stale')return
+     // A fresh device can still display the backup during an outage.
+     if(!rows.length&&!pending()&&source.length){
+      writeLocal(source);rows=source;draw()
+     }
      setTrial('fallback')
      const conflict=err.code===409||err.message==='conflict'
      reportMirror(conflict?'Записи изменились на другом устройстве. Повторим сверку.':'Переход отложен. Повторим автоматически.')
@@ -412,7 +380,7 @@ const journal=(()=>{
     if(setup)prefs.ritm_bridge=vault.format(vault.random())
     if(share)prefs.ritm_digest=counters(cfg,prefs.ritm_v1,combined)
     if(stale())return
-    checkSize(prefs)
+    checkSize(prefs,setup)
     if(write||retire||prefs.ritm_bridge){
      const latest=await api.get()
      if(stale())return
@@ -422,8 +390,14 @@ const journal=(()=>{
      if(result.$id!==owner||result.prefs.ritm_v1!==prefs.ritm_v1)throw Error('write')
      if(stale())return
      const check=await api.get()
-     if(check.$id!==owner||check.prefs.ritm_v1!==prefs.ritm_v1){queue();return}
+     if(check.$id!==owner||check.prefs.ritm_v1!==prefs.ritm_v1||check.prefs.ritm_bridge!==prefs.ritm_bridge){queue();return}
      confirmed=check.prefs
+     if(primaryEnabled(owner)&&setup&&confirmed.ritm_bridge){
+      // Bootstrap the shared plain-account key before the first transaction.
+      // Keep local edits pending until the table and backup agree.
+      queue()
+      return
+     }
      // Reconcile nearby writes from another device while this client is still open.
      if(changed)setTimeout(()=>{if(!stale()&&!document.hidden)sync()},1800)
     }
@@ -439,7 +413,7 @@ const journal=(()=>{
     }else queue()
    }
   }catch(e){
-   if(!stale()&&pilotActive(owner)&&secret){setTrial('fallback');reportMirror('Не удалось подтвердить резервную копию.')}
+   if(!stale()&&primaryEnabled(owner)){setTrial('fallback');reportMirror('Не удалось подтвердить резервную копию.')}
    if(!stale()&&e.message==='key'){lock();return}
    if(!stale())label(e.message==='limit'?'Облако заполнено. Изменения остались на устройстве. Не удаляй приложение.':e.code===401||e.message==='session'?'Войди заново для синхронизации':'Нет синхронизации · Записи на устройстве')
   }finally{running=false;if(version!==revision)queue()}
@@ -536,14 +510,13 @@ const journal=(()=>{
   }finally{running=false;queue()}
  }
  // Copy only a profile snapshot that has completed normal synchronization.
- // Only the pilot can queue a repair after verifying a conflicting snapshot.
+ // Legacy path for rollback or a profile without room for a bridge key.
  function reportMirror(message){
   mirrorMessage=message
   const el=document.querySelector('#mirrorStatus')
   if(el)el.textContent=message
  }
  function resetMirror(){
-  pilotOwner=''
   setTrial('')
   clearTimeout(mirrorTimer)
   mirrorJob=null;mirrorDone='';mirrorUntil=0;mirrorFailures=0
@@ -567,7 +540,7 @@ const journal=(()=>{
    guard()
    if(!!protectedKey!==encrypted(source)||(!protectedKey&&prefs.ritm_secure))throw Error('session')
    const key=protectedKey||vault.read(bridge)
-   const result=await journalTable.seed(api,owner,data,key,guard,merge,15,pilotActive(owner),!!protectedKey&&pilotActive(owner))
+   const result=await journalTable.seed(api,owner,data,key,guard,merge,15,primaryEnabled(owner),!!protectedKey&&primaryEnabled(owner))
    guard()
    if(result.more)return false
    const latest=await api.get()
@@ -575,7 +548,7 @@ const journal=(()=>{
    if(latest.$id!==owner||latest.prefs.ritm_v1!==source||
       latest.prefs.ritm_bridge!==bridge||latest.prefs.ritm_secure!==prefs.ritm_secure)throw Error('stale')
    if(result.reconcile){
-    if(!pilotActive(owner))throw Error('diverged')
+    if(!primaryEnabled(owner))throw Error('diverged')
     // No await between the final state checks and saving the repair locally.
     // Retry through ordinary sync so profile size, digest and revision checks apply.
     if(running||editor.open||JSON.stringify(rows)!==JSON.stringify(data))throw Error('stale')
