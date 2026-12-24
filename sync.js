@@ -266,6 +266,70 @@ const journal=(()=>{
   return !!owner&&owner===account&&owner===uid&&!!api?.client&&
    !!crypto.subtle&&localStorage.getItem('ritm.disableTrial')!==owner
  }
+ // One owner-only receipt per account. Never block journal sync on analytics.
+ const receipts=new Map()
+ function reportMigration(owner,state){
+  if(!primaryEnabled(owner)||locked||loading||!navigator.onLine)return
+  const slot=receipts.get(owner)||{retry:0}
+  receipts.set(owner,slot)
+  if(slot.saved==='verified'||slot.saved===state||Date.now()<slot.retry&&state!=='verified')return
+  if(slot.busy){
+   if(state==='verified')slot.next=state
+   return
+  }
+  if(slot.retry>Date.now()&&slot.failed===state)return
+  slot.busy=true
+  const client=api.client
+  const path='/tablesdb/6b2aeae4002dec3202db/tables/6b2d8f0700111527574c/rows'
+  const headers={'X-Appwrite-Project':client.config.project,'content-type':'application/json',accept:'application/json'}
+  const permissions=['read','update'].map(op=>op+'("user:'+owner+'")')
+  const call=(method,route,body={})=>{
+   if(!primaryEnabled(owner)||!navigator.onLine||locked||loading)throw Error('session')
+   return client.call(method,new URL(client.config.endpoint+route),{...headers},body)
+  }
+  async function send(){
+   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('migration_v2:'+owner))
+   const rowId=Array.from(new Uint8Array(bytes),n=>n.toString(16).padStart(2,'0')).join('').slice(0,36)
+   const route=path+'/'+rowId
+   const validate=row=>{
+    if(row.$id!==rowId||row.$permissions?.length!==2||!permissions.every(p=>row.$permissions.includes(p))||
+       !['empty','error','verified'].includes(row.state))throw Error('receipt')
+    return row.state
+   }
+   let old
+   try{old=validate(await call('get',route))}
+   catch(e){
+    if(e.code!==404)throw e
+    try{return validate(await call('post',path,{rowId,permissions,data:{state}}))}
+    catch(err){if(err.code!==409)throw err}
+    old=validate(await call('get',route))
+   }
+   if(old==='verified'||old===state||state==='empty')return old
+   if(state==='verified')return validate(await call('patch',route,{data:{state}}))
+   // An error may replace 'empty', but never a concurrent successful migration.
+   const tx='/tablesdb/transactions'
+   const t=await call('post',tx,{ttl:60})
+   if(!t.$id||t.status!=='pending')throw Error('transaction')
+   const finish=tx+'/'+encodeURIComponent(t.$id)
+   let committed=false
+   try{
+    await call('patch',route,{data:{state},transactionId:t.$id})
+    const latest=validate(await call('get',route))
+    if(latest!=='empty')return latest
+    committed=(await call('patch',finish,{commit:true})).status==='committed'
+    if(!committed)throw Error('transaction')
+    return state
+   }finally{if(!committed)try{await call('patch',finish,{rollback:true})}catch{}}
+  }
+  send().then(saved=>{slot.saved=saved;slot.retry=0}).catch(()=>{
+   slot.retry=Date.now()+60000;slot.failed=state
+  }).finally(()=>{
+   slot.busy=false
+   const next=slot.next
+   slot.next=null
+   if(next&&next!==state)reportMigration(owner,next)
+  })
+ }
  function trialMessage(){
   if(!primaryEnabled(uid)||locked||loading)return ''
   if(trial==='fallback')return 'Переход приостановлен. Повторим синхронизацию автоматически.'
@@ -352,6 +416,7 @@ const journal=(()=>{
      }
      setTrial('fallback')
      const conflict=err.code===409||err.message==='conflict'
+     if(!conflict&&err.code!==401)reportMigration(owner,'error')
      reportMirror(conflict?'Записи изменились на другом устройстве. Повторим сверку.':'Переход отложен. Повторим автоматически.')
      if(pending())label(waiting)
      clearTimeout(mirrorTimer)
@@ -409,10 +474,16 @@ const journal=(()=>{
      if(primary&&combined.length){
       setTrial('verified')
       reportMirror('Резервная копия проверена')
-     }else mirror(owner,version,confirmed,combined)
+      reportMigration(owner,'verified')
+     }else{
+      if(!combined.length)reportMigration(owner,'empty')
+      else if(!confirmed.ritm_bridge&&!secret)reportMigration(owner,'error')
+      mirror(owner,version,confirmed,combined)
+     }
     }else queue()
    }
   }catch(e){
+   if(!stale()&&e.message==='limit')reportMigration(owner,'error')
    if(!stale()&&primaryEnabled(owner)){setTrial('fallback');reportMirror('Не удалось подтвердить резервную копию.')}
    if(!stale()&&e.message==='key'){lock();return}
    if(!stale())label(e.message==='limit'?'Облако заполнено. Изменения остались на устройстве. Не удаляй приложение.':e.code===401||e.message==='session'?'Войди заново для синхронизации':'Нет синхронизации · Записи на устройстве')

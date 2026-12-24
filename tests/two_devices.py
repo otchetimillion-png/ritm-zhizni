@@ -14,6 +14,12 @@ window.RitmSDK={Client:class{setEndpoint(){return this}setProject(){return this}
  async updatePrefs({prefs}){if(!navigator.onLine)throw Error('offline');if(window.hold){window.waiting=true;await new Promise(r=>window.release=r)}await cloudSave(prefs);return {$id:'demo',prefs}}
  get client(){return {config:{endpoint:'https://mock.invalid/v1',project:'demo'},async call(method,url,headers,body){
  if(!navigator.onLine)throw Error('offline')
+ if(url.pathname.includes('/6b2d8f0700111527574c/')||url.pathname.endsWith('/transactions/receipt')||
+    (url.pathname.endsWith('/transactions')&&window.tableFault==='down')){
+  const row=await receiptCall(method,url.pathname,body)
+  if(row.errorCode)throw Object.assign(Error('server'),{code:row.errorCode})
+  return row
+ }
  if(window.tableFault==='slow')return new Promise(()=>{})
  if(window.tableFault==='down')throw Error('down')
  if(window.tableFault==='empty'&&method==='get')return {rows:[]}
@@ -34,6 +40,8 @@ def save(data):
     prefs.clear()
     prefs.update(data)
 
+from receipts import Receipts
+receipts=Receipts()
 from transactions import Transactions
 transactions=Transactions(table)
 table_call=transactions.request
@@ -49,6 +57,7 @@ def reopen(ctx):
     t.expose_function('cloudRead',lambda: prefs)
     t.expose_function('cloudSave',save)
     t.expose_function('tableCall',table_call)
+    t.expose_function('receiptCall',receipts.request)
     t.on('dialog',lambda dialog:dialog.accept())
     t.goto(url)
     t.wait_for_function("document.querySelector('.guest').textContent==='Demo' && !!navigator.serviceWorker.controller")
@@ -86,7 +95,41 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
         key=phone.input_value('#vaultPanel textarea')
         phone.click('[data-action=confirm]');phone.fill('#vaultPanel input',key);phone.click('[data-action=enable]')
         phone.wait_for_selector('[data-action=reveal]');phone.click('#leave')
+    if '--receipts' in sys.argv:
+        receipts.wait(phone,'empty')
+        add(phone,'Setup');checked(phone)
+        receipts.wait(phone,'verified')
+        assert receipts.writes==['empty','verified']
+        phone.close()
+        second=device(False)
+        state(second,{'Setup':False})
+        second.evaluate("window.tableFault='down'")
+        add(second,'Retry')
+        second.wait_for_function("journal.readTrial==='fallback'")
+        assert receipts.writes==['empty','verified']
+        second.evaluate('window.tableFault=null;journal.sync()')
+        checked(second)
+        second.close()
+        receipts.fail=True
+        third=device(True)
+        state(third,{'Setup':False,'Retry':False})
+        add(third,'Receipt unavailable');checked(third)
+        assert len(table)==4 and receipts.writes==['empty','verified']
+        print('PASS one receipt across devices, no downgrade, reporting outage independent')
+        browser.close();server.shutdown();sys.exit(0)
+    if '--receipt-error' in sys.argv:
+        receipts.wait(phone,'empty')
+        phone.evaluate("window.tableFault='down'")
+        add(phone,'Retry')
+        receipts.wait(phone,'error')
+        assert phone.evaluate('journal.pending()')
+        phone.evaluate('window.tableFault=null;journal.sync()')
+        checked(phone);receipts.wait(phone,'verified')
+        assert receipts.writes==['empty','error','verified']
+        print('PASS error before migration, recovery counted once')
+        browser.close();server.shutdown();sys.exit(0)
     add(phone,'Shared');checked(phone)
+    receipts.wait(phone,'verified')
     if '--quota' in sys.argv:
         import json
         assert '--plain' in sys.argv
@@ -202,7 +245,7 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
         sys.exit(0)
     pc.wait_for_function("journal.readTrial==='verified'")
     pc.click('.guest')
-    assert 'Версия 41' in pc.locator('#profile').text_content()
+    assert 'Версия 42' in pc.locator('#profile').text_content()
     assert 'как основная' in pc.locator('#trialStatus').text_content()
     pc.click('#leave')
     print('PASS automatic rollout and profile status')
