@@ -102,7 +102,7 @@ const journal=(()=>{
   running=true
   const owner=uid,version=revision,initial=local()
   function check(){
-   if(uid!==owner||account!==owner||version!==revision||initial!==local()||editor.open)throw Error('retry')
+   if(uid!==owner||account!==owner||localStorage.getItem(active)!==owner||version!==revision||initial!==local()||editor.open)throw Error('retry')
   }
   try{
    const me=await api.get()
@@ -110,11 +110,22 @@ const journal=(()=>{
    if(me.$id!==owner)throw Error('session')
    const s=me.prefs.ritm_v1
    const enabling=mode==='enable',unlocking=mode==='unlock'
+   const recovery=unlocking&&!s&&!me.prefs.ritm_off&&!me.prefs.ritm_bridge&&
+    await pilotFor(owner)&&localStorage.getItem('ritm.disableTrial')!==owner
+   check()
    const reverted=unlocking&&!encrypted(s)&&s&&!me.prefs.ritm_secure&&me.prefs.ritm_off&&
     vault.open(k,'disable:'+owner,me.prefs.ritm_off)==='confirmed'
-   if(enabling?(encrypted(s)||locked||secret||me.prefs.ritm_secure):!encrypted(s)&&!reverted)throw Error('retry')
+   if(enabling?(encrypted(s)||locked||secret||me.prefs.ritm_secure):!encrypted(s)&&!reverted&&!recovery)throw Error('retry')
    if(!enabling&&!unlocking&&(!secret||!nacl.verify(k,secret)))throw Error('key')
-   const remote=await decode(s,enabling?null:k)
+   let remote
+   if(recovery){
+    try{
+     remote=await journalTable.recoverVerified(api,owner,k,check)
+    }catch(err){
+     if(err.message==='key')throw err
+     throw Error('recovery')
+    }
+   }else remote=await decode(s,enabling?null:k)
    check()
    let cached
    try{cached=readLocal(enabling?null:k)}catch(err){
@@ -144,7 +155,7 @@ const journal=(()=>{
     checkSize(prefs)
    }
    check()
-   if(next)await vault.remember(owner,next)
+   if(next&&!recovery)await vault.remember(owner,next)
    const latest=await api.get()
    check()
    if(latest.$id!==owner||JSON.stringify(latest.prefs)!==JSON.stringify(me.prefs))throw Error('retry')
@@ -156,10 +167,14 @@ const journal=(()=>{
     if(JSON.stringify(await decode(saved.prefs.ritm_v1,next))!==JSON.stringify(data))throw Error('retry')
    }
    check()
+   if(recovery){
+    await vault.remember(owner,k)
+    check()
+   }
    writeLocal(data,next)
    rescueUI.dismiss()
    resetMirror()
-   secret=next;rows=data;locked=false;revision++;label('');draw()
+   secret=next;rows=data;locked=false;revision++;label(recovery?recoveredNotice:'');draw()
    await rescueUI.capture(notes)
    localStorage.removeItem('ritm.lock.'+owner)
    if(!next)await vault.forget(owner)
@@ -259,8 +274,10 @@ const journal=(()=>{
  }
  function trialMessage(){
   if(!pilotActive(uid)||locked||loading)return ''
+  if(secret&&pending())return 'Ожидаем подтверждения синхронизации.'
+  if(trial==='verified'&&secret)return 'Новая база подключена как основная.'
   if(trial==='verified')return 'Пробное чтение из новой базы прошло успешно.'
-  if(trial==='fallback')return 'Используем прежнюю базу. Повторим проверку позже.'
+  if(trial==='fallback')return 'Переход приостановлен. Повторим синхронизацию автоматически.'
   return 'Пробное чтение ожидает синхронизации.'
  }
  function setTrial(value){
@@ -290,6 +307,7 @@ const journal=(()=>{
    return source
   }finally{expired=true;clearTimeout(timer)}
  }
+ const recoveredNotice='Старый журнал недоступен. Изменения пока сохраняются только на этом устройстве.'
  async function sync(){
   if(!uid||uid!==account||running||editor.open||loading||locked)return
   if(!navigator.onLine){if(pending())label(waiting);return}
@@ -302,6 +320,13 @@ const journal=(()=>{
    if(stale())return
    if(me.$id!==owner)throw Error('session')
    const s=me.prefs.ritm_v1
+   if(!s&&!me.prefs.ritm_off&&!me.prefs.ritm_bridge&&await pilotFor(owner)&&
+      (secret||me.prefs.ritm_secure||await journalTable.hasRows(api))){
+    if(stale())return
+    if(!secret)lock()
+    else label(recoveredNotice)
+    return
+   }
    if((encrypted(s)||me.prefs.ritm_secure)&&!secret){lock();return}
    if(secret&&!encrypted(s)){
     if(me.prefs.ritm_secure||!s||!me.prefs.ritm_off||vault.open(secret,'disable:'+owner,me.prefs.ritm_off)!=='confirmed')throw Error('retry')
@@ -323,9 +348,49 @@ const journal=(()=>{
     setTrial('')
    }
    if(stale())return
-   const remote=await trialRead(owner,me.prefs,source,stale)
+   const primary=secret&&pilotActive(owner)
+   const remote=primary?source:await trialRead(owner,me.prefs,source,stale)
    if(stale())return
-   const combined=merge(rows,remote,readLocal())
+   let combined=merge(rows,remote,readLocal())
+   if(primary&&combined.length){
+    // Read every generation-matching row before updating the legacy backup.
+    // seed returns the union without writing if another device is ahead.
+    const currentKey=secret
+    let expired=false,deadline
+    const guard=()=>{
+     if(expired||stale()||secret!==currentKey||locked||loading||!navigator.onLine||
+        !pilotActive(owner)||localStorage.getItem(active)!==owner||
+        token!==localStorage.getItem(marker()))throw Error('stale')
+    }
+    const publish=async()=>{
+     if(typeof journalTable.hasRows!=='function')throw Error('old-client')
+     for(let attempt=0;attempt<4;attempt++){
+      guard()
+      const result=await journalTable.seed(api,owner,combined,currentKey,guard,merge,15,true,true,
+       localStorage.getItem('ritm.primary.'+owner),source)
+      guard()
+      if(result.reconcile){combined=merge(combined,result.reconcile);continue}
+      if(result.more){setTrial('');reportMirror('Перенос записей…');queue();return false}
+      localStorage.setItem('ritm.primary.'+owner,result.scope)
+      return true
+     }
+     throw Error('conflict')
+    }
+    try{
+     const timeout=new Promise((_,reject)=>{deadline=setTimeout(()=>reject(Error('timeout')),25000)})
+     if(!await Promise.race([publish(),timeout]))return
+     guard()
+    }catch(err){
+     if(stale()||err.message==='stale')return
+     setTrial('fallback')
+     const conflict=err.code===409||err.message==='conflict'
+     reportMirror(conflict?'Записи изменились на другом устройстве. Повторим сверку.':'Переход отложен. Повторим автоматически.')
+     if(pending())label(waiting)
+     clearTimeout(mirrorTimer)
+     mirrorTimer=setTimeout(()=>{if(!document.hidden)sync()},conflict?1800:15000)
+     return
+    }finally{expired=true;clearTimeout(deadline)}
+   }
    const json=JSON.stringify(combined)
    if(json!==JSON.stringify(rows)){
     const prior=notes
@@ -367,10 +432,14 @@ const journal=(()=>{
     if(token===localStorage.getItem(marker())){
      if(token)localStorage.removeItem(marker())
      label('')
-     mirror(owner,version,confirmed,combined)
+     if(primary&&combined.length){
+      setTrial('verified')
+      reportMirror('Резервная копия проверена')
+     }else mirror(owner,version,confirmed,combined)
     }else queue()
    }
   }catch(e){
+   if(!stale()&&pilotActive(owner)&&secret){setTrial('fallback');reportMirror('Не удалось подтвердить резервную копию.')}
    if(!stale()&&e.message==='key'){lock();return}
    if(!stale())label(e.message==='limit'?'Облако заполнено. Изменения остались на устройстве. Не удаляй приложение.':e.code===401||e.message==='session'?'Войди заново для синхронизации':'Нет синхронизации · Записи на устройстве')
   }finally{running=false;if(version!==revision)queue()}
@@ -498,7 +567,7 @@ const journal=(()=>{
    guard()
    if(!!protectedKey!==encrypted(source)||(!protectedKey&&prefs.ritm_secure))throw Error('session')
    const key=protectedKey||vault.read(bridge)
-   const result=await journalTable.seed(api,owner,data,key,guard,merge,15)
+   const result=await journalTable.seed(api,owner,data,key,guard,merge,15,pilotActive(owner),!!protectedKey&&pilotActive(owner))
    guard()
    if(result.more)return false
    const latest=await api.get()
@@ -537,6 +606,11 @@ const journal=(()=>{
   }).catch(err=>{
    if(job!==mirrorJob)return
    if(err.message==='stale'){reportMirror('');return}
+   if(err.code===409||err.message==='conflict'){
+    reportMirror('Записи изменились на другом устройстве. Повторим сверку.')
+    mirrorUntil=Date.now()+Math.min(30000,1500*2**mirrorFailures++)+Math.random()*500
+    return
+   }
    const delay=err.code===429?120000:Math.min(300000,15000*2**mirrorFailures++)
    mirrorUntil=Date.now()+delay
    reportMirror('Перенос отложен. Повторим автоматически.')

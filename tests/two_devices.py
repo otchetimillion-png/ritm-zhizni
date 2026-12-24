@@ -17,7 +17,15 @@ window.RitmSDK={Client:class{setEndpoint(){return this}setProject(){return this}
  if(window.tableFault==='slow')return new Promise(()=>{})
  if(window.tableFault==='down')throw Error('down')
  if(window.tableFault==='empty'&&method==='get')return {rows:[]}
- return tableCall(method,body.rowId||url.pathname.split('/').pop(),body)
+ if(window.failAfterStage&&method==='get'&&window.staged){
+  window.failAfterStage=false;throw Error('interrupted')
+ }
+ if(window.holdCommit&&body.commit){window.readyToCommit=true;await new Promise(r=>window.finishCommit=r)}
+ const result=await tableCall(method,url.pathname,body)
+ if(body.transactionId)window.staged=true
+ if(result.errorCode)throw Object.assign(Error('server'),{code:result.errorCode})
+ if(window.loseResponse&&body.commit){window.loseResponse=false;throw Error('network')}
+ return result
  }}}
 }}
 """
@@ -26,13 +34,9 @@ def save(data):
     prefs.clear()
     prefs.update(data)
 
-def table_call(method, row_id, body):
-    if method == 'get':
-        assert len(table)<50
-        return {'rows': [table[k] for k in sorted(table)]}
-    assert method in ('post','patch') and (method=='patch')==(row_id in table)
-    table[row_id]={'$id':row_id,'$permissions':body['permissions'],**body['data']}
-    return table[row_id]
+from transactions import Transactions
+transactions=Transactions(table)
+table_call=transactions.request
 
 def device(mobile):
     ctx = browser.new_context(viewport={'width':390,'height':844} if mobile else {'width':1280,'height':800},
@@ -92,6 +96,42 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
     pc.fill('#vaultPanel input',key);pc.click('[data-action=unlock]')
     pc.wait_for_selector('[data-action=reveal]');pc.click('#leave')
     state(pc,{'Shared':False})
+    if '--primary' in sys.argv:
+        phone.close()
+        saved=dict(prefs)
+        pc.evaluate('window.hold=true')
+        add(pc,'Only in new DB')
+        pc.wait_for_function('window.waiting')
+        assert len(table)==3 and prefs==saved and pc.evaluate('journal.pending()')
+        pc.close()
+        fresh=device(True)
+        fresh.click('.guest')
+        if not fresh.is_visible('[data-action=unlock]'):fresh.click('#security summary')
+        fresh.fill('#vaultPanel input',key)
+        fresh.click('[data-action=unlock]')
+        fresh.wait_for_selector('[data-action=reveal]')
+        fresh.click('#leave')
+        state(fresh,{'Shared':False,'Only in new DB':False})
+        assert prefs!=saved and len(table)==3
+        print('PASS primary committed first, writer closed, new device repaired stale backup')
+        saved=dict(prefs)
+        fresh.evaluate("window.tableFault='down'")
+        add(fresh,'Pending')
+        fresh.wait_for_function("journal.readTrial==='fallback'")
+        assert prefs==saved and fresh.evaluate('journal.pending()')
+        fresh.evaluate("window.tableFault=null;journal.sync()")
+        checked(fresh)
+        assert len(table)==4 and prefs!=saved
+        print('PASS primary outage kept pending edit local and retry updated both stores')
+        browser.close()
+        server.shutdown()
+        sys.exit(0)
+    if '--race' in sys.argv:
+        from transactions import race
+        race(phone,pc,checked,add,transactions)
+        browser.close()
+        server.shutdown()
+        sys.exit(0)
     if '--cutover' in sys.argv:
         from cutover import drill
         drill(phone,pc,key,add,checked,reopen,device,prefs,table)
@@ -100,8 +140,8 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
         sys.exit(0)
     pc.wait_for_function("journal.readTrial==='verified'")
     pc.click('.guest')
-    assert 'Версия 39' in pc.locator('#profile').text_content()
-    assert 'прошло успешно' in pc.locator('#trialStatus').text_content()
+    assert 'Версия 40' in pc.locator('#profile').text_content()
+    assert 'как основная' in pc.locator('#trialStatus').text_content()
     pc.click('#leave')
     print('PASS automatic pilot and profile status')
     add(pc,'Desktop');checked(pc)
@@ -120,7 +160,7 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
     phone.context.set_offline(False)
     expected={'Offline':False,'Online':False,'Renamed':True,'Desktop':False}
     state(phone,expected);state(pc,expected)
-    assert len(table)==4
+    assert len(table)==5
     print('PASS automatic reconnect, concurrent additions and rename + completion')
     pc.context.set_offline(True)
     pc.get_by_text('Desktop',exact=True).click();pc.click('#removeNote')
@@ -130,7 +170,7 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
     del expected['Desktop']
     expected['Mobile']=False
     state(pc,expected);state(phone,expected)
-    assert len(table)==5 and all(r['payload'].startswith('V2.') for r in table.values())
+    assert len(table)==6 and all(r['payload'].startswith('V2.') for r in table.values())
     assert prefs['ritm_v1'].startswith('E1.')
     for t in (phone,pc):
         t.reload();state(t,expected)
@@ -141,7 +181,7 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
     for fault in ('down','empty','slow'):
         pc.evaluate("f=>localStorage.setItem('fault',f)",fault)
         pc.reload()
-        pc.wait_for_function("journal.readTrial==='fallback'")
+        pc.wait_for_function("journal.readTrial==='fallback'",timeout=35000)
         assert pc.evaluate("notes.map(n=>n.b[0].v).sort()")==sorted(expected)
         assert not pc.evaluate("journal.pending()")
         assert before==(prefs,table)

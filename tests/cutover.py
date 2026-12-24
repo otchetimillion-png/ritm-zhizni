@@ -9,7 +9,7 @@ def drill(phone,pc,key,add,checked,reopen,device,prefs,table):
     phone=reopen(ctx)
     phone.wait_for_function('notes.length===3')
     checked(phone)
-    assert len(table)==3
+    assert len(table)==4
     print('PASS close before upload, concurrent PC edit, reopen original storage and sync')
 
     phone.get_by_text('Other',exact=True).click()
@@ -24,15 +24,13 @@ def drill(phone,pc,key,add,checked,reopen,device,prefs,table):
         t.evaluate('window.hold=true')
         add(t,name)
         t.wait_for_function('window.waiting')
-    stamp_js="""async k=>journalTable.checkpoint(JSON.parse(vault.open(
-        vault.read(k),'local:demo',localStorage['ritm.user.demo'])))"""
     phone.evaluate('window.hold=false;release()')
     checked(phone)
     phone.close()
     pc.evaluate('window.hold=false;release()')
     pc.wait_for_function("notes.length===4")
     checked(pc)
-    assert len(table)==5
+    assert len(table)==6
     pc.close()
     # Both original devices are closed. Inspect the profile before any repair on a new client.
     saved=prefs['ritm_v1']
@@ -44,8 +42,10 @@ def drill(phone,pc,key,add,checked,reopen,device,prefs,table):
     names=lambda t:sorted(t.evaluate('notes.map(n=>n.b[0].v)'))
     assert names(clean)==['A','B','Immediate','Shared']
     checked(clean)
-    assert prefs['ritm_v1']==saved and len(table)==5
+    assert prefs['ritm_v1']==saved and len(table)==6
     print('PASS stale write repaired, both originals closed, fresh profile has A and B')
+    import copy
+    previous=copy.deepcopy(table)
     # Reverse the devices. Commit a rename, then release a stale checkbox write.
     mobile=device(True)
     mobile.click('.guest')
@@ -67,36 +67,47 @@ def drill(phone,pc,key,add,checked,reopen,device,prefs,table):
     mobile.evaluate('window.hold=false;release()')
     mobile.wait_for_function("notes.some(n=>n.b[0].v==='Updated' && n.b[0].done)")
     checked(mobile)
-    assert names(mobile)==['A','B','Shared','Updated'] and len(table)==5
+    assert names(mobile)==['A','B','Shared','Updated'] and len(table)==6
     print('PASS closed desktop rename + delayed mobile checkbox, no duplicate')
     expected=mobile.evaluate('notes')
-    stamp=mobile.evaluate(stamp_js,key)
     mobile.close()
     prefs.clear()
-    prefs['ritm_secure']=1
     fresh=device(False)
+    fresh.wait_for_function('journal.locked')
     assert fresh.evaluate("!localStorage.getItem('ritm.user.demo') && !notes.length")
-    read="""async ([k,stamp,install])=>{
-        const key=vault.read(k)
-        const rows=await journalTable.recoverVerified(new RitmSDK.Account(),'demo',key,()=>{},stamp)
-        if(install){
-            await vault.remember('demo',key)
-            localStorage.setItem('ritm.user.demo',vault.seal(key,'local:demo',JSON.stringify(rows)))
-        }
-        return [rows.length,rows.filter(n=>n.deleted).length]
-    }"""
-    reject="async args=>{try{await ("+read+")(args);return false}catch(e){return e.message}}"
-    lost=table.popitem()
-    assert fresh.evaluate(reject,[key,stamp,False])=='incomplete'
-    table[lost[0]]=lost[1]
-    assert fresh.evaluate(reject,['00'*32,stamp,False])=='incomplete'
-    assert fresh.evaluate("!localStorage.getItem('ritm.user.demo')")
-    print('PASS missing row and wrong key rejected without local changes')
+    fresh.click('.guest')
+    if not fresh.is_visible('[data-action=unlock]'):fresh.click('#security summary')
+    def attempt(value,reason):
+        fresh.fill('#vaultPanel input',value)
+        fresh.click('[data-action=unlock]')
+        fresh.wait_for_function("reason=>document.querySelector('#vaultPanel [role=status]')?.textContent.includes(reason)",arg=reason)
+        assert fresh.evaluate("journal.locked && !localStorage.getItem('ritm.user.demo') && !notes.length")
+    mid=next(i for i in table if i.startswith('manifest.'))
+    rid=next(i for i in table if i!=mid)
+    for i in (rid,mid):
+        lost=table.pop(i)
+        attempt(key,'полноту')
+        table[i]=lost
+    changed,=[i for i in table if i!=mid and table[i]!=previous[i]]
+    current=table[changed]
+    table[changed]=previous[changed]
+    attempt(key,'полноту')
+    table[changed]=current
+    attempt('00'*32,'Проверь ключ')
+    assert fresh.evaluate("async()=>!(await vault.recall('demo'))")
+    print('PASS missing row, stale row, missing manifest and wrong key rejected without local changes')
     before=dict(table)
-    assert fresh.evaluate(read,[key,stamp,True])==[5,1]
+    fresh.fill('#vaultPanel input',key)
+    fresh.click('[data-action=unlock]')
+    fresh.wait_for_selector('[data-action=reveal]')
+    assert 'восстановлены' in fresh.locator('#vaultPanel').text_content()
+    fresh.click('#leave')
+    assert fresh.evaluate('notes')==expected
+    fresh.wait_for_function("document.querySelector('#localStatus').textContent.includes('Старый журнал')")
+    assert fresh.evaluate("""k=>JSON.parse(vault.open(vault.read(k),'local:demo',
+        localStorage['ritm.user.demo'])).filter(n=>n.deleted).length""",key)==1
     fresh.context.set_offline(True)
     fresh.reload()
     fresh.wait_for_function('notes.length===4')
-    assert fresh.evaluate('notes')==expected
-    assert prefs=={'ritm_secure':1} and table==before
-    print('PASS empty device, no v1, 4 exact records + deletion, offline restart')
+    assert fresh.evaluate('notes')==expected and not prefs and table==before
+    print('PASS UI unlock with key only, empty profile, 4 exact records + deletion, offline restart')
