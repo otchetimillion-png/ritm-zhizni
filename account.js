@@ -158,8 +158,20 @@
  <small id="digestPrivacy" hidden>Для сводок сервер получит даты и количество дел. Текст останется зашифрованным.</small>
  <label class="row"><span></span><select>${choices}</select></label>
  <label class="row"><span></span><select>${choices}</select></label>
- </form><p role="status"></p>`
+ </form><p role="status"></p>
+ <div class="inset" id="digestTest">
+ <small id="digestState" role="status" style="overflow-wrap:anywhere"></small>
+ <button type="button" class="on">Проверить сводку</button>
+ <small>Проверяет запись в базе. Уведомление на телефон не отправляется.</small>
+ </div>`
  find('#leave').before(digest)
+ const digestTest=digest.querySelector('#digestTest')
+ const checkButton=digestTest.querySelector('button')
+ function showDigestState(){
+  digestTest.querySelector('#digestState').textContent=journal.digestStatus||'Сводка ещё не проверена.'
+ }
+ window.addEventListener('ritm-digest-status',showDigestState)
+ checkButton.onclick=()=>journal.checkDigest()
  const schedule=digest.querySelector('form'),[am,pm]=schedule.querySelectorAll('select')
  const toggleDigest=schedule.querySelector('input')
  const info=digest.querySelector('p')
@@ -180,6 +192,7 @@
   digest.hidden=!user||journal.locked
   const cfg=user?.prefs.ritm_digest
   toggleDigest.checked=cfg?.device===device
+  showDigestState()
   am.value=cfg?.am||'09'
   pm.value=cfg?.pm||'18'
   updatePeriods()
@@ -194,6 +207,7 @@
   if(['device','am','pm'].some(k=>previous?.[k]!==cfg?.[k]))displaySchedule()
  }
  function lockSchedule(){
+  checkButton.disabled=busy
   toggleDigest.disabled=busy||!supported
   am.disabled=pm.disabled=busy||!toggleDigest.checked
  }
@@ -238,6 +252,7 @@
  am.onchange=pm.onchange=()=>configure(false,true)
  // Newest first. Continue sequential integer versions.
  const releases=[
+  ['44','2026-12-25','В уведомлениях можно проверить сохранение сводки и узнать причину сбоя.'],
   ['43','2026-12-25','Сводки используют счётчики из новой базы. Текст задач в них не попадает.'],
   ['42','2026-12-25','Приложение сообщает статус перехода на новую базу без текста и количества записей.'],
   ['41','2026-12-24','Начали автоматический переход на новую базу для всех аккаунтов. Сохранили резервную копию в прежнем хранилище.'],

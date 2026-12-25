@@ -1,6 +1,34 @@
 // Each account has its own offline journal. Deleted IDs participate in merges.
 const journal=(()=>{
  const active='ritm.active',prefix='ritm.user.'
+ let digestStatus='',digestSequence=0,digestTimer
+ function reportDigest(owner,message){
+  if(!owner||owner!==uid||owner!==account)return
+  clearTimeout(digestTimer)
+  digestSequence++
+  digestStatus=new Date().toLocaleTimeString('ru-RU')+' · '+message
+  window.dispatchEvent(new Event('ritm-digest-status'))
+  if(message.endsWith('…')&&message.startsWith('Проверяем')){
+   digestTimer=setTimeout(()=>reportDigest(owner,'Долго нет ответа. Проверь подключение к сети.'),35000)
+  }
+ }
+ function digestError(stage,e){
+  const code=Number(e?.code)
+  const reason=({401:'Нет доступа или истёк сеанс',403:'Доступ запрещён',404:'Ресурс не найден',409:'Конфликт записей',429:'Слишком много запросов',400:'Запрос отклонён',413:'Слишком большой запрос'})[code]
+  const local=new Map([['size','Сводка слишком большая'],['permissions','Права строки не совпадают'],['write','Ответ не совпал с отправленными данными'],['stale','Данные изменились во время проверки'],['limit','Недостаточно места в профиле'],['timeout','Истекло время ожидания'],['session','Сеанс изменился']])
+  const type=['user_unauthorized','general_unauthorized_scope','general_argument_invalid','row_invalid_structure','document_invalid_structure','table_not_found','database_not_found','row_already_exists','general_rate_limit_exceeded'].includes(e?.type)?' · '+e.type:''
+  if(Number.isInteger(code)&&code>=100&&code<=599)return stage+' · HTTP '+code+type+' · '+(reason||'Ошибка сервера')
+  return stage+' · '+(local.get(e?.message)||(!navigator.onLine?'Нет сети':e instanceof TypeError?'Не удалось выполнить запрос или обработать данные':'Проверка не удалась'))
+ }
+ function checkDigest(){
+  if(!navigator.onLine)return reportDigest(uid,'Нет сети. Подключись к интернету.')
+  if(locked||loading||editor.open)return reportDigest(uid,'Разблокируй записи и закрой редактор.')
+  if(!primaryEnabled(uid))return reportDigest(uid,'Основная база недоступна на этом устройстве.')
+  if(running||digestJob)return reportDigest(uid,'Идёт синхронизация. Повтори проверку через несколько секунд.')
+  digestAttempt=0
+  reportDigest(uid,'Проверяем журнал и резервную копию…')
+  return sync(true)
+ }
  let lastDigest='',digestAttempt=0,digestJob=null
  let mirrorJob=null,mirrorDone='',mirrorUntil=0,mirrorFailures=0,mirrorTimer,mirrorMessage=''
  let uid='',rows=[],status='',timer,running=false,revision=0
@@ -190,6 +218,7 @@ const journal=(()=>{
   const data=encrypted(raw)?[]:JSON.parse(raw||'[]')
   if(next)localStorage.setItem(active,next)
   else localStorage.removeItem(active)
+  clearTimeout(digestTimer);digestStatus='';digestJob=null;lastDigest='';digestAttempt=0
   editor.close();uid=next;revision++
   secret=null;locked=false;loading=false
   if(uid&&encrypted(raw)){lock();loadPrivate(uid);return}
@@ -344,15 +373,18 @@ const journal=(()=>{
   if(el)el.textContent=trialMessage()
  }
  const recoveredNotice='Старый журнал недоступен. Изменения пока сохраняются только на этом устройстве.'
- async function sync(){
+ async function sync(manual=false){
   if(!uid||uid!==account||running||editor.open||loading||locked)return
   if(!navigator.onLine){if(pending())label(waiting);return}
 
   const owner=uid,version=revision,token=localStorage.getItem(marker())
   const stale=()=>owner!==uid||owner!==account||version!==revision||editor.open
   running=true
+  const initialDigestSequence=digestSequence
+  let stage='Чтение профиля'
   try{
    const me=await api.get()
+   stage='Проверка резервной копии'
    if(stale())return
    if(me.$id!==owner)throw Error('session')
    const s=me.prefs.ritm_v1
@@ -360,7 +392,7 @@ const journal=(()=>{
       (secret||me.prefs.ritm_secure||await journalTable.hasRows(api))){
     if(stale())return
     if(!secret)lock()
-    else label(recoveredNotice)
+    else {label(recoveredNotice);reportDigest(owner,'Резервная копия недоступна.')}
     return
    }
    if((encrypted(s)||me.prefs.ritm_secure)&&!secret){lock();return}
@@ -399,7 +431,7 @@ const journal=(()=>{
        localStorage.getItem('ritm.primary.'+owner),source)
       guard()
       if(result.reconcile){combined=merge(combined,result.reconcile);continue}
-      if(result.more){setTrial('');reportMirror('Перенос записей…');queue();return false}
+      if(result.more){reportDigest(owner,'Идёт перенос записей.');setTrial('');reportMirror('Перенос записей…');queue();return false}
       localStorage.setItem('ritm.primary.'+owner,result.scope)
       return true
      }
@@ -415,6 +447,7 @@ const journal=(()=>{
      if(!rows.length&&!pending()&&source.length){
       writeLocal(source);rows=source;draw()
      }
+     reportDigest(owner,digestError('Сверка журнала',err))
      setTrial('fallback')
      const conflict=err.code===409||err.message==='conflict'
      if(!conflict&&err.code!==401)reportMigration(owner,'error')
@@ -431,6 +464,7 @@ const journal=(()=>{
     writeLocal(combined);rows=combined;draw();rescueUI.capture(prior,notes)
    }
    const changed=json!==JSON.stringify(remote)
+   stage='Проверка подписки'
    const cfg=me.prefs.ritm_digest
    window.refreshDigest?.(owner,cfg)
    const share=secret&&authorized(cfg)
@@ -446,6 +480,7 @@ const journal=(()=>{
     if(setup)prefs.ritm_bridge=vault.format(vault.random())
     if(share)prefs.ritm_digest=counters(cfg,prefs.ritm_v1,combined)
     if(stale())return
+    stage='Сохранение резервной копии'
     checkSize(prefs,setup)
     if(write||retire||prefs.ritm_bridge){
      const latest=await api.get()
@@ -477,7 +512,9 @@ const journal=(()=>{
       reportMirror('Резервная копия проверена')
       reportMigration(owner,'verified')
       if(confirmed.ritm_digest||localStorage.getItem('ritm.digestCleanup.'+owner))publishDigest(owner,confirmed,combined)
+      else reportDigest(owner,'В профиле нет подписки на уведомления.')
      }else{
+      reportDigest(owner,!combined.length?'В журнале нет записей.':'Переход на основную базу ещё не завершён.')
       if(!combined.length)reportMigration(owner,'empty')
       else if(!confirmed.ritm_bridge&&!secret)reportMigration(owner,'error')
       mirror(owner,version,confirmed,combined)
@@ -485,11 +522,16 @@ const journal=(()=>{
     }else queue()
    }
   }catch(e){
+   if(!stale())reportDigest(owner,digestError(stage,e))
    if(!stale()&&e.message==='limit')reportMigration(owner,'error')
    if(!stale()&&primaryEnabled(owner)){setTrial('fallback');reportMirror('Не удалось подтвердить резервную копию.')}
    if(!stale()&&e.message==='key'){lock();return}
    if(!stale())label(e.message==='limit'?'Облако заполнено. Изменения остались на устройстве. Не удаляй приложение.':e.code===401||e.message==='session'?'Войди заново для синхронизации':'Нет синхронизации · Записи на устройстве')
-  }finally{running=false;if(version!==revision)queue()}
+  }finally{
+   running=false
+   if(manual===true&&!digestJob&&digestSequence===initialDigestSequence)reportDigest(owner,'Сверка прервана. Повтори проверку.')
+   if(version!==revision)queue()
+  }
  }
  function connect(client,user){
   api=client;account=user?.$id||''
@@ -549,7 +591,10 @@ const journal=(()=>{
  function publishDigest(owner,prefs,data){
   if(!primaryEnabled(owner)||locked||loading||!navigator.onLine||digestJob)return
   const cfg=prefs.ritm_digest
-  if(cfg&&(!data||!prefs.ritm_v1||(secret&&!authorized(cfg))))return
+  if(cfg&&(!data||!prefs.ritm_v1))return reportDigest(owner,'Нет проверенной копии журнала.')
+  if(cfg&&!cfg.sub?.endpoint)return reportDigest(owner,'Подписка неполная. Включи уведомления заново.')
+  if(cfg&&secret&&!authorized(cfg))return reportDigest(owner,'Не подтверждено согласие на сводки. Выключи и снова включи уведомления на телефоне.')
+  let stage='Подготовка сводки'
   const client=api.client
   const currentKey=secret,version=revision
   const job=digestJob={}
@@ -567,6 +612,7 @@ const journal=(()=>{
    const stamp=cfg?await hash(JSON.stringify([owner,prefs.ritm_v1,cfg.device,cfg.zone,cfg.am,cfg.pm,cfg.sub.endpoint,cfg.consent||''])):rowId+'-off'
    guard()
    if(lastDigest===stamp&&Date.now()<digestAttempt)return
+   reportDigest(owner,'Проверяем сводку…')
    const path='/tablesdb/6b2aeae4002dec3202db/tables/6b2d96a50010a96ed372/rows'
    const permissions=['read','update','delete'].map(op=>op+'("user:'+owner+'")')
    const call=(method,body={})=>{
@@ -577,26 +623,40 @@ const journal=(()=>{
    const valid=row=>row?.$id===rowId&&row.$permissions?.length===3&&permissions.every(p=>row.$permissions.includes(p))
    const payload=cfg?JSON.stringify({v:2,stamp,counts:counters(cfg,prefs.ritm_v1,data).counts}):null
    if(payload&&payload.length>16383)throw Error('size')
+   stage='Чтение сводки'
    let old
-   try{old=await call('get')}catch(e){if(e.code!==404)throw e}
+   try{old=await call('get')}catch(e){if(e.code!==404||['table_not_found','database_not_found'].includes(e.type))throw e}
    if(old&&!valid(old))throw Error('permissions')
    if((cfg&&old?.payload!==payload)||(!cfg&&old)){
+    stage='Сверка подписки'
     const me=await api.get()
     guard()
     if(me.$id!==owner||me.prefs.ritm_v1!==prefs.ritm_v1||
        JSON.stringify(me.prefs.ritm_digest)!==JSON.stringify(cfg))throw Error('stale')
+    stage=!cfg?'Удаление сводки':old?'Обновление сводки':'Создание сводки'
     if(!cfg)await call('delete')
     else{
      const result=await call(old?'patch':'post',{...(!old?{rowId}:{}),permissions,data:{payload}})
-     if(!valid(result)||result.payload!==payload)throw Error('write')
+     if(!valid(result))throw Error('permissions')
+     if(result.payload!==payload)throw Error('write')
+     stage='Проверка сохранённой сводки'
+     const saved=await call('get')
+     if(!valid(saved))throw Error('permissions')
+     if(saved.payload!==payload)throw Error('write')
     }
    }
    guard()
    if(!cfg)localStorage.removeItem('ritm.digestCleanup.'+owner)
+   reportDigest(owner,cfg?'Сводка проверена в новой базе.':'Уведомления отключены.')
    lastDigest=stamp
    digestAttempt=Date.now()+900000
   }
-  publish().catch(()=>{}).finally(()=>{if(job===digestJob)digestJob=null})
+  publish().catch(e=>{
+   if(job===digestJob){
+    digestAttempt=0
+    reportDigest(owner,digestError(stage,e))
+   }
+  }).finally(()=>{if(job===digestJob)digestJob=null})
  }
  function consent(cfg){return JSON.stringify([cfg.device,cfg.zone,cfg.sub.endpoint])}
  function counters(cfg,s,data){
@@ -734,5 +794,5 @@ const journal=(()=>{
   get available(){return !locked&&!loading&&(localStorage.getItem(active)||'')===uid},
   get locked(){return locked},get protected(){return locked||!!secret},
   approve:code=>vault.approve(secret,code),get recovery(){return secret?vault.format(secret):''},
-  setDigest,saveLocal,connect,sync,paint,importGuest}
+  checkDigest,get digestStatus(){return digestStatus},setDigest,saveLocal,connect,sync,paint,importGuest}
 })()

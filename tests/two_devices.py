@@ -15,6 +15,7 @@ window.RitmSDK={Client:class{setEndpoint(){return this}setProject(){return this}
  get client(){return {config:{endpoint:'https://mock.invalid/v1',project:'demo'},async call(method,url,headers,body){
  if(!navigator.onLine)throw Error('offline')
  if(url.pathname.includes('/6b2d96a50010a96ed372/')){
+  if(window.digestDenied&&method==='post')throw Object.assign(Error('Sensitive server detail'),{code:403,type:'user_unauthorized'})
   if(window.digestDown)throw Error('offline')
   if(method==='get'){
    if(!window.digestRow)throw Object.assign(Error('missing'),{code:404})
@@ -259,7 +260,7 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
         sys.exit(0)
     pc.wait_for_function("journal.readTrial==='verified'")
     pc.click('.guest')
-    assert 'Версия 43' in pc.locator('#profile').text_content()
+    assert 'Версия 44' in pc.locator('#profile').text_content()
     assert 'как основная' in pc.locator('#trialStatus').text_content()
     pc.click('#leave')
     print('PASS automatic rollout and profile status')
