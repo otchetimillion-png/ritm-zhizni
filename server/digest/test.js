@@ -29,11 +29,16 @@ async function run(){
  global.Date=class extends RealDate{constructor(...a){super(...(a.length?a:[fixed]))}}
  process.env.APPWRITE_FUNCTION_API_ENDPOINT='https://mock.invalid'
  const handler=require('./index')
- for(const mode of ['primary','outage','disabled','send-failure']){
+ for(const mode of ['primary','outage','disabled','send-failure','empty','preview','preview-outage','abort']){
+  const preview=mode.startsWith('preview')
+  const outage=mode.endsWith('outage')
   let sent=0
+  global.Date=class extends RealDate{constructor(...a){super(...(a.length?a:[preview?time('19'):fixed]))}}
   global.fetch=async input=>{
+   if(mode==='abort')throw Error('private data')
    if(String(input).endsWith('/users'))return {ok:true,json:async()=>({users:[mode==='disabled'?{...user,prefs:{}}:user]})}
-   if(mode==='outage')throw Error('down')
+   if(outage)throw Error('down')
+   if(mode==='empty')return {ok:true,json:async()=>({...row,payload:JSON.stringify({...value,counts:[]})})}
    return {ok:true,json:async()=>row}
   }
   push.sendNotification=async(_,body)=>{
@@ -41,10 +46,24 @@ async function run(){
    assert.deepEqual(JSON.parse(body),evening.msg)
    if(mode==='send-failure')throw Error('push')
   }
-  const result=await handler({req:{headers:{}},res:{json:v=>v},error:()=>{}})
-  assert.equal(sent,mode==='disabled'?0:1)
-  assert.equal(result.failed,mode==='send-failure'?1:0)
-  assert.equal(result.sources.profile,mode==='outage'?1:0)
+  const req={headers:{'x-appwrite-trigger':preview?'http':'schedule'}}
+  const res={json:(body,status,headers)=>{
+   assert.equal(status,mode==='abort'?500:200)
+   assert.equal(headers['cache-control'],'no-store')
+   return body
+  }}
+  const logs=[]
+  const result=await handler({req,res,log:line=>logs.push(line)})
+  assert.deepEqual(logs,['ritm-stats '+JSON.stringify(result)])
+  const selected=!['disabled','abort'].includes(mode)
+  const ready=selected&&mode!=='empty'
+  const attempted=ready&&!preview
+  const failed=mode==='send-failure'
+  const pair=flag=>({digest_v2:Number(flag&&!outage),profile:Number(flag&&outage)})
+  assert.equal(sent,Number(attempted))
+  assert.deepEqual(result,{mode:preview?'preview':'schedule',sources:pair(selected),
+   ready:pair(ready),accepted:pair(attempted&&!failed),errors:pair(failed),
+   sent:Number(attempted&&!failed),failed:Number(failed),aborted:Number(mode==='abort')})
  }
 }
 run().catch(e=>{console.error(e);process.exitCode=1})

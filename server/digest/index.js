@@ -63,36 +63,59 @@ function summary(p,now,counts){
  const body=morning?'Доброе утро! На сегодня осталось дел — '+left+'.':'Итоги дня. Выполнено '+done+' из '+(done+left)+'. Осталось — '+left+'.'
  return {body,tag:'ritm-'+day+(morning?'-am':'-pm')}
 }
-module.exports=async({req,res,error})=>{
+module.exports=async({req,res,log})=>{
+ // Only the Appwrite scheduler sends pushes. A console run checks the
+ // previous hourly window against current data without contacting Web Push.
+ const scheduled=req.headers['x-appwrite-trigger']==='schedule'
  const now=new Date()
- const env=process.env
- const headers={'X-Appwrite-Project':env.APPWRITE_FUNCTION_PROJECT_ID,'X-Appwrite-Key':req.headers['x-appwrite-key']}
- push.setVapidDetails('https://otchetimillion-png.github.io/ritm-zhizni/',pub,env.VAPID_KEY)
- const sources={digest_v2:0,profile:0}
- let sent=0,failed=0,cursor
- do{
-  const url=new URL(env.APPWRITE_FUNCTION_API_ENDPOINT+'/users')
-  if(cursor)url.searchParams.append('queries[]',JSON.stringify({method:'cursorAfter',values:[cursor]}))
-  const r=await fetch(url,{headers})
-  if(!r.ok)return res.json({status:r.status},500)
-  const {users}=await r.json()
-  await Promise.all(users.map(async u=>{
-   if(!u.status||!u.prefs?.ritm_digest)return
-   try{
-    const {msg,source}=await selectSummary(u,now,env.APPWRITE_FUNCTION_API_ENDPOINT,headers)
-    if(source)sources[source]++
-    if(!msg)return
-    const sub=u.prefs.ritm_digest.sub
-    const endpoint=new URL(sub.endpoint)
-    if(!['https://web.push.apple.com','https://fcm.googleapis.com','https://updates.push.services.mozilla.com','https://push.services.mozilla.com'].includes(endpoint.origin)||endpoint.username||endpoint.password)return
-    await push.sendNotification(sub,JSON.stringify(msg),{TTL:1800,timeout:6000,topic:msg.tag})
-    sent++
-   }catch{failed++}
-  }))
-  cursor=users.length===25?users.at(-1).$id:null
- }while(cursor)
- if(failed)error('Delivery failed: '+failed)
- return res.json({sent,failed,sources})
+ if(!scheduled)now.setUTCHours(now.getUTCHours()-1)
+ const pair=()=>({digest_v2:0,profile:0})
+ const stats={mode:scheduled?'schedule':'preview',sources:pair(),ready:pair(),accepted:pair(),errors:pair(),sent:0,failed:0,aborted:0}
+ function finish(status){
+  // Fixed schema only. No raw requests, subscription data or exceptions.
+  try{log('ritm-stats '+JSON.stringify(stats))}catch{}
+  return res.json(stats,status,{'cache-control':'no-store'})
+ }
+ try{
+  const env=process.env
+  const headers={'X-Appwrite-Project':env.APPWRITE_FUNCTION_PROJECT_ID,'X-Appwrite-Key':req.headers['x-appwrite-key']}
+  if(scheduled)push.setVapidDetails('https://otchetimillion-png.github.io/ritm-zhizni/',pub,env.VAPID_KEY)
+  let cursor
+  do{
+   const url=new URL(env.APPWRITE_FUNCTION_API_ENDPOINT+'/users')
+   if(cursor)url.searchParams.append('queries[]',JSON.stringify({method:'cursorAfter',values:[cursor]}))
+   const r=await fetch(url,{headers})
+   if(!r.ok)throw Error('users')
+   const {users}=await r.json()
+   await Promise.all(users.map(async u=>{
+    if(!u.status||!u.prefs?.ritm_digest)return
+    let source
+    try{
+     const result=await selectSummary(u,now,env.APPWRITE_FUNCTION_API_ENDPOINT,headers)
+     source=result.source
+     const msg=result.msg
+     if(source)stats.sources[source]++
+     if(!msg)return
+     const sub=u.prefs.ritm_digest.sub
+     const endpoint=new URL(sub.endpoint)
+     if(!['https://web.push.apple.com','https://fcm.googleapis.com','https://updates.push.services.mozilla.com','https://push.services.mozilla.com'].includes(endpoint.origin)||endpoint.username||endpoint.password)throw Error('subscription')
+     stats.ready[source]++
+     if(!scheduled)return
+     await push.sendNotification(sub,JSON.stringify(msg),{TTL:1800,timeout:6000,topic:msg.tag})
+     stats.accepted[source]++
+     stats.sent++
+    }catch{
+     stats.failed++
+     if(source)stats.errors[source]++
+    }
+   }))
+   cursor=users.length===25?users.at(-1).$id:null
+  }while(cursor)
+ }catch{
+  stats.aborted=1
+  return finish(500)
+ }
+ return finish(200)
 }
 module.exports.summary=summary
 module.exports.selectSummary=selectSummary
