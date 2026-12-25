@@ -14,6 +14,16 @@ window.RitmSDK={Client:class{setEndpoint(){return this}setProject(){return this}
  async updatePrefs({prefs}){if(!navigator.onLine)throw Error('offline');if(window.hold){window.waiting=true;await new Promise(r=>window.release=r)}await cloudSave(prefs);return {$id:'demo',prefs}}
  get client(){return {config:{endpoint:'https://mock.invalid/v1',project:'demo'},async call(method,url,headers,body){
  if(!navigator.onLine)throw Error('offline')
+ if(url.pathname.includes('/6b2d96a50010a96ed372/')){
+  if(window.digestDown)throw Error('offline')
+  if(method==='get'){
+   if(!window.digestRow)throw Object.assign(Error('missing'),{code:404})
+   return structuredClone(window.digestRow)
+  }
+  if(method==='delete'){window.digestRow=null;return}
+  window.digestRow={$id:body.rowId||url.pathname.split('/').pop(),$permissions:body.permissions,...body.data}
+  return structuredClone(window.digestRow)
+ }
  if(url.pathname.includes('/6b2d8f0700111527574c/')||url.pathname.endsWith('/transactions/receipt')||
     (url.pathname.endsWith('/transactions')&&window.tableFault==='down')){
   const row=await receiptCall(method,url.pathname,body)
@@ -95,6 +105,10 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
         key=phone.input_value('#vaultPanel textarea')
         phone.click('[data-action=confirm]');phone.fill('#vaultPanel input',key);phone.click('[data-action=enable]')
         phone.wait_for_selector('[data-action=reveal]');phone.click('#leave')
+    if '--digest' in sys.argv:
+        from digest_check import check
+        check(phone,add,checked,prefs)
+        browser.close();server.shutdown();sys.exit(0)
     if '--receipts' in sys.argv:
         receipts.wait(phone,'empty')
         add(phone,'Setup');checked(phone)
@@ -245,7 +259,7 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
         sys.exit(0)
     pc.wait_for_function("journal.readTrial==='verified'")
     pc.click('.guest')
-    assert 'Версия 42' in pc.locator('#profile').text_content()
+    assert 'Версия 43' in pc.locator('#profile').text_content()
     assert 'как основная' in pc.locator('#trialStatus').text_content()
     pc.click('#leave')
     print('PASS automatic rollout and profile status')

@@ -1,6 +1,7 @@
 // Each account has its own offline journal. Deleted IDs participate in merges.
 const journal=(()=>{
  const active='ritm.active',prefix='ritm.user.'
+ let lastDigest='',digestAttempt=0,digestJob=null
  let mirrorJob=null,mirrorDone='',mirrorUntil=0,mirrorFailures=0,mirrorTimer,mirrorMessage=''
  let uid='',rows=[],status='',timer,running=false,revision=0
  const storage=()=>uid?prefix+uid:'ritm1'
@@ -475,6 +476,7 @@ const journal=(()=>{
       setTrial('verified')
       reportMirror('Резервная копия проверена')
       reportMigration(owner,'verified')
+      if(confirmed.ritm_digest||localStorage.getItem('ritm.digestCleanup.'+owner))publishDigest(owner,confirmed,combined)
      }else{
       if(!combined.length)reportMigration(owner,'empty')
       else if(!confirmed.ritm_bridge&&!secret)reportMigration(owner,'error')
@@ -542,6 +544,60 @@ const journal=(()=>{
  editor.addEventListener('close',queue)
  setInterval(()=>{if(!document.hidden)sync()},30000)
  // Only share aggregates for a subscription authorized on an unlocked device.
+ // Publish only verified counts. A disabled subscription always wins in the
+ // sender, even if a stale browser writes its old snapshot after cleanup.
+ function publishDigest(owner,prefs,data){
+  if(!primaryEnabled(owner)||locked||loading||!navigator.onLine||digestJob)return
+  const cfg=prefs.ritm_digest
+  if(cfg&&(!data||!prefs.ritm_v1||(secret&&!authorized(cfg))))return
+  const client=api.client
+  const currentKey=secret,version=revision
+  const job=digestJob={}
+  function guard(){
+   if(job!==digestJob||!primaryEnabled(owner)||locked||loading||secret!==currentKey||
+     revision!==version||localStorage.getItem(active)!==owner||!navigator.onLine)throw Error('stale')
+  }
+  async function hash(value){
+   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))
+   return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
+  }
+  async function publish(){
+   localStorage.setItem('ritm.digestCleanup.'+owner,'1')
+   const rowId=(await hash('digest_v2:'+owner)).slice(0,36)
+   const stamp=cfg?await hash(JSON.stringify([owner,prefs.ritm_v1,cfg.device,cfg.zone,cfg.am,cfg.pm,cfg.sub.endpoint,cfg.consent||''])):rowId+'-off'
+   guard()
+   if(lastDigest===stamp&&Date.now()<digestAttempt)return
+   const path='/tablesdb/6b2aeae4002dec3202db/tables/6b2d96a50010a96ed372/rows'
+   const permissions=['read','update','delete'].map(op=>op+'("user:'+owner+'")')
+   const call=(method,body={})=>{
+    guard()
+    return client.call(method,new URL(client.config.endpoint+path+(method==='post'?'':'/'+rowId)),
+     {'X-Appwrite-Project':client.config.project,'content-type':'application/json',accept:'application/json'},body)
+   }
+   const valid=row=>row?.$id===rowId&&row.$permissions?.length===3&&permissions.every(p=>row.$permissions.includes(p))
+   const payload=cfg?JSON.stringify({v:2,stamp,counts:counters(cfg,prefs.ritm_v1,data).counts}):null
+   if(payload&&payload.length>16383)throw Error('size')
+   let old
+   try{old=await call('get')}catch(e){if(e.code!==404)throw e}
+   if(old&&!valid(old))throw Error('permissions')
+   if((cfg&&old?.payload!==payload)||(!cfg&&old)){
+    const me=await api.get()
+    guard()
+    if(me.$id!==owner||me.prefs.ritm_v1!==prefs.ritm_v1||
+       JSON.stringify(me.prefs.ritm_digest)!==JSON.stringify(cfg))throw Error('stale')
+    if(!cfg)await call('delete')
+    else{
+     const result=await call(old?'patch':'post',{...(!old?{rowId}:{}),permissions,data:{payload}})
+     if(!valid(result)||result.payload!==payload)throw Error('write')
+    }
+   }
+   guard()
+   if(!cfg)localStorage.removeItem('ritm.digestCleanup.'+owner)
+   lastDigest=stamp
+   digestAttempt=Date.now()+900000
+  }
+  publish().catch(()=>{}).finally(()=>{if(job===digestJob)digestJob=null})
+ }
  function consent(cfg){return JSON.stringify([cfg.device,cfg.zone,cfg.sub.endpoint])}
  function counters(cfg,s,data){
   const parts=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:cfg.zone,year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date()).map(x=>[x.type,x.value]))
@@ -577,7 +633,12 @@ const journal=(()=>{
    checkSize(prefs)
    const latest=await api.get()
    if(latest.$id!==uid||JSON.stringify(latest.prefs)!==JSON.stringify(me.prefs))throw Error("retry")
-   return await api.updatePrefs({prefs})
+   const updated=await api.updatePrefs({prefs})
+   if(updated.$id===uid){
+    digestJob=null;lastDigest='';digestAttempt=0
+    if(!cfg)publishDigest(uid,updated.prefs,null)
+   }
+   return updated
   }finally{running=false;queue()}
  }
  // Copy only a profile snapshot that has completed normal synchronization.
@@ -588,6 +649,7 @@ const journal=(()=>{
   if(el)el.textContent=message
  }
  function resetMirror(){
+  digestJob=null;lastDigest='';digestAttempt=0
   setTrial('')
   clearTimeout(mirrorTimer)
   mirrorJob=null;mirrorDone='';mirrorUntil=0;mirrorFailures=0
