@@ -266,7 +266,7 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
         sys.exit(0)
     pc.wait_for_function("journal.readTrial==='verified'")
     pc.click('.guest')
-    assert 'Версия 45' in pc.locator('#profile').text_content()
+    assert 'Версия 46' in pc.locator('#profile').text_content()
     assert 'как основная' in pc.locator('#trialStatus').text_content()
     pc.click('#leave')
     print('PASS automatic rollout and profile status')

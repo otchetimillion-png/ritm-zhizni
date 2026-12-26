@@ -155,7 +155,7 @@
  <form id="schedule">
  <label class="row">На этом устройстве<input type="checkbox" aria-label="Уведомления на этом устройстве"></label>
  <small>В пустые дни уведомлений нет.</small>
- <small id="digestPrivacy" hidden>Для сводок сервер получит даты и количество дел. Текст останется зашифрованным.</small>
+ <small id="digestPrivacy" hidden>Для сводок сервер получит расписание, данные push-подписки, даты и количество дел. Текст останется зашифрованным.</small>
  <label class="row"><span></span><select>${choices}</select></label>
  <label class="row"><span></span><select>${choices}</select></label>
  </form><p role="status"></p>
@@ -252,6 +252,7 @@
  am.onchange=pm.onchange=()=>configure(false,true)
  // Newest first. Continue sequential integer versions.
  const releases=[
+  ['46','2026-12-26','Настройки доставки сводок сохраняются отдельно от записей и почты.'],
   ['45','2026-12-26','При открытии приложения записи и расписание уведомлений автоматически копируются в новую базу.'],
   ['44','2026-12-25','В уведомлениях можно проверить сохранение сводки и узнать причину сбоя.'],
   ['43','2026-12-25','Сводки используют счётчики из новой базы. Текст задач в них не попадает.'],

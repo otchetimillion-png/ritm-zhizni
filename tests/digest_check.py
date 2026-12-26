@@ -5,7 +5,7 @@ from pathlib import Path
 def check(t,add,checked,prefs):
     add(t,'Private example');checked(t)
     t.evaluate("""()=>journal.setDigest({am:'09',pm:'18',zone:'UTC',device:'test',
-       sub:{endpoint:'https://web.push.apple.com/example'}})""")
+       sub:{endpoint:'https://web.push.apple.com/example',keys:{auth:'A'.repeat(22),p256dh:'B'.repeat(87)},privateField:'EXCLUDED'}})""")
     t.wait_for_function('window.digestRow')
     def verify(left,done):
         t.wait_for_function("""([left,done])=>{
@@ -13,8 +13,8 @@ def check(t,add,checked,prefs):
            return c&&c[1]===left&&c[2]===done
         }""",arg=[left,done])
         row=t.evaluate('window.digestRow')
-        assert not any(s in row['payload'] for s in ['Private example','endpoint','test','apple.com'])
-        assert set(json.loads(row['payload']))=={'stamp','counts','v','schedule'}
+        assert not any(s in row['payload'] for s in ['Private example','EXCLUDED','test','ritm_v1','@'])
+        assert set(json.loads(row['payload']))=={'stamp','counts','v','schedule','delivery'}
         assert json.loads(row['payload'])['schedule']==dict(am='09',pm='18',zone='UTC')
         assert set(row['$permissions'])=={f'{p}("user:demo")' for p in ('read','update','delete')}
         src=Path(__file__).resolve().parents[1]/'server'/'digest'/'test.js'

@@ -15,7 +15,7 @@ const journal=(()=>{
  function digestError(stage,e){
   const code=Number(e?.code)
   const reason=({401:'Нет доступа или истёк сеанс',403:'Доступ запрещён',404:'Ресурс не найден',409:'Конфликт записей',429:'Слишком много запросов',400:'Запрос отклонён',413:'Слишком большой запрос'})[code]
-  const local=new Map([['schedule','Некорректное расписание'],['size','Сводка слишком большая'],['permissions','Права строки не совпадают'],['write','Ответ не совпал с отправленными данными'],['stale','Данные изменились во время проверки'],['limit','Недостаточно места в профиле'],['timeout','Истекло время ожидания'],['session','Сеанс изменился']])
+  const local=new Map([['subscription','Включи уведомления заново'],['schedule','Некорректное расписание'],['size','Сводка слишком большая'],['permissions','Права строки не совпадают'],['write','Ответ не совпал с отправленными данными'],['stale','Данные изменились во время проверки'],['limit','Недостаточно места в профиле'],['timeout','Истекло время ожидания'],['session','Сеанс изменился']])
   const type=['user_unauthorized','general_unauthorized_scope','general_argument_invalid','row_invalid_structure','document_invalid_structure','table_not_found','database_not_found','row_already_exists','general_rate_limit_exceeded'].includes(e?.type)?' · '+e.type:''
   if(Number.isInteger(code)&&code>=100&&code<=599)return stage+' · HTTP '+code+type+' · '+(reason||'Ошибка сервера')
   return stage+' · '+(local.get(e?.message)||(!navigator.onLine?'Нет сети':e instanceof TypeError?'Не удалось выполнить запрос или обработать данные':'Проверка не удалась'))
@@ -184,6 +184,7 @@ const journal=(()=>{
     checkSize(prefs)
    }
    check()
+   if(enabling&&me.prefs.ritm_digest){await revokeRoute(owner);check()}
    if(next&&!recovery)await vault.remember(owner,next)
    const latest=await api.get()
    check()
@@ -599,9 +600,18 @@ const journal=(()=>{
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)resume()})
  editor.addEventListener('close',queue)
  setInterval(()=>{if(!document.hidden)sync()},30000)
- // Only share aggregates for a subscription authorized on an unlocked device.
- // Publish only verified counts. A disabled subscription always wins in the
- // sender, even if a stale browser writes its old snapshot after cleanup.
+ // Remove the delivery route before confirming opt-out or switching devices.
+ async function revokeRoute(owner){
+  const client=api.client
+  const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('digest_v2:'+owner))
+  const id=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('').slice(0,36)
+  const url=new URL(client.config.endpoint+'/tablesdb/6b2aeae4002dec3202db/tables/6b2d96a50010a96ed372/rows/'+id)
+  const headers={'X-Appwrite-Project':client.config.project,'content-type':'application/json',accept:'application/json'}
+  if(owner!==uid||account!==owner)throw Error('session')
+  digestJob=null;lastDigest='';digestAttempt=0
+  try{await client.call('delete',url,headers,{})}
+  catch(e){if(e.code!==404||['table_not_found','database_not_found'].includes(e.type))throw e}
+ }
  function publishDigest(owner,prefs,data){
   if(!primaryEnabled(owner)||locked||loading||!navigator.onLine)return
   if(digestJob){digestJob.repeat=true;return}
@@ -642,7 +652,11 @@ const journal=(()=>{
     if(![am,pm].every(h=>typeof h==='string'&&/^(?:[01]\d|2[0-3])$/.test(h))||
        typeof zone!=='string'||!zone||zone.length>100)throw Error('schedule')
     const {counts}=counters(cfg,prefs.ritm_v1||'',data)
-    payload=JSON.stringify({v:2,stamp,counts,schedule:{am,pm,zone}})
+    const {endpoint,keys}=cfg.sub
+    if(!keys?.p256dh||!keys?.auth)throw Error('subscription')
+    // Explicit allowlist. No raw preferences, device ID, consent token or journal.
+    const delivery={endpoint,keys:{p256dh:keys.p256dh,auth:keys.auth}}
+    payload=JSON.stringify({v:2,stamp,counts,schedule:{am,pm,zone},delivery})
    }
    if(payload&&payload.length>16383)throw Error('size')
    stage='Чтение сводки'
@@ -719,6 +733,11 @@ const journal=(()=>{
    checkSize(prefs)
    const latest=await api.get()
    if(latest.$id!==uid||JSON.stringify(latest.prefs)!==JSON.stringify(me.prefs))throw Error("retry")
+   if(me.prefs.ritm_digest&&(!cfg||me.prefs.ritm_digest.sub?.endpoint!==cfg.sub.endpoint)){
+    await revokeRoute(uid)
+    const again=await api.get()
+    if(again.$id!==uid||JSON.stringify(again.prefs)!==JSON.stringify(me.prefs))throw Error('retry')
+   }
    const updated=await api.updatePrefs({prefs})
    if(updated.$id===uid){
     digestJob=null;lastDigest='';digestAttempt=0

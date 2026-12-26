@@ -29,7 +29,10 @@ function parseSnapshot(user,row){
    ![left,done].every(n=>Number.isSafeInteger(n)&&n>=0&&n<=1000000))return
   previous=day
  }
- return {counts:item.counts,schedule:item.schedule}
+ const d=item.delivery
+ const migrated=!!(item.schedule&&d?.endpoint===c.sub.endpoint&&d?.keys?.auth&&
+  d.keys.auth===c.sub.keys?.auth&&d.keys.p256dh&&d.keys.p256dh===c.sub.keys?.p256dh)
+ return {counts:item.counts,schedule:item.schedule,migrated}
 }
 async function selectSummary(user,now,endpoint,headers,request=fetch){
  const p=user.prefs,c=p?.ritm_digest
@@ -46,9 +49,10 @@ async function selectSummary(user,now,endpoint,headers,request=fetch){
  const schedule=snapshot?.schedule||c
  if(!snapshot&&!validSchedule(c))return {}
  const hour=new Intl.DateTimeFormat('en-GB',{timeZone:schedule.zone,hour:'2-digit',hourCycle:'h23'}).format(now)
+ const migrated=!!snapshot?.migrated
  const timing=snapshot?.schedule?'digest_v2':'profile'
- if(schedule.am!==hour&&schedule.pm!==hour)return {timing}
- return {timing,msg:summary(p,now,snapshot?.counts,schedule),source:snapshot?'digest_v2':'profile'}
+ if(schedule.am!==hour&&schedule.pm!==hour)return {timing,migrated}
+ return {timing,migrated,msg:summary(p,now,snapshot?.counts,schedule),source:snapshot?'digest_v2':'profile'}
 }
 function summary(p,now,counts,schedule=p.ritm_digest){
  const cfg=p.ritm_digest
@@ -85,7 +89,7 @@ module.exports=async({req,res,log})=>{
  const now=new Date()
  if(!scheduled)now.setUTCHours(now.getUTCHours()-1)
  const pair=()=>({digest_v2:0,profile:0})
- const stats={mode:scheduled?'schedule':'preview',schedules:pair(),acceptedSchedules:pair(),sources:pair(),ready:pair(),accepted:pair(),errors:pair(),sent:0,failed:0,aborted:0}
+ const stats={mode:scheduled?'schedule':'preview',routes:pair(),schedules:pair(),acceptedSchedules:pair(),sources:pair(),ready:pair(),accepted:pair(),errors:pair(),sent:0,failed:0,aborted:0}
  function finish(status){
   // Fixed schema only. No raw requests, subscription data or exceptions.
   try{log('ritm-stats '+JSON.stringify(stats))}catch{}
@@ -107,6 +111,7 @@ module.exports=async({req,res,log})=>{
     let source
     try{
      const result=await selectSummary(u,now,env.APPWRITE_FUNCTION_API_ENDPOINT,headers)
+     stats.routes[result.migrated?'digest_v2':'profile']++
      if(result.timing)stats.schedules[result.timing]++
      source=result.source
      const msg=result.msg

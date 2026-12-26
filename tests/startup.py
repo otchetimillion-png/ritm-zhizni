@@ -3,7 +3,7 @@ import json
 
 def check(phone,add,checked,prefs,table,receipts,device,reopen,plain):
     cfg=dict(am='06',pm='21',zone='Europe/Moscow',device='other-device',
-             sub=dict(endpoint='https://web.push.apple.com/example'))
+             sub=dict(endpoint='https://web.push.apple.com/example',keys=dict(auth='A'*22,p256dh='B'*87)))
     if plain:
         prefs['ritm_digest']=cfg
         phone.reload()
