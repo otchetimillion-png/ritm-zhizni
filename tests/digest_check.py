@@ -14,7 +14,8 @@ def check(t,add,checked,prefs):
         }""",arg=[left,done])
         row=t.evaluate('window.digestRow')
         assert not any(s in row['payload'] for s in ['Private example','endpoint','test','apple.com'])
-        assert set(json.loads(row['payload']))=={'stamp','counts','v'}
+        assert set(json.loads(row['payload']))=={'stamp','counts','v','schedule'}
+        assert json.loads(row['payload'])['schedule']==dict(am='09',pm='18',zone='UTC')
         assert set(row['$permissions'])=={f'{p}("user:demo")' for p in ('read','update','delete')}
         src=Path(__file__).resolve().parents[1]/'server'/'digest'/'test.js'
         subprocess.run(['node',str(src)],input=json.dumps(dict(row=row,prefs=prefs,left=left,done=done)),text=True,check=True)

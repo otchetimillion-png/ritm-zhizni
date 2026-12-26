@@ -15,7 +15,7 @@ const journal=(()=>{
  function digestError(stage,e){
   const code=Number(e?.code)
   const reason=({401:'Нет доступа или истёк сеанс',403:'Доступ запрещён',404:'Ресурс не найден',409:'Конфликт записей',429:'Слишком много запросов',400:'Запрос отклонён',413:'Слишком большой запрос'})[code]
-  const local=new Map([['size','Сводка слишком большая'],['permissions','Права строки не совпадают'],['write','Ответ не совпал с отправленными данными'],['stale','Данные изменились во время проверки'],['limit','Недостаточно места в профиле'],['timeout','Истекло время ожидания'],['session','Сеанс изменился']])
+  const local=new Map([['schedule','Некорректное расписание'],['size','Сводка слишком большая'],['permissions','Права строки не совпадают'],['write','Ответ не совпал с отправленными данными'],['stale','Данные изменились во время проверки'],['limit','Недостаточно места в профиле'],['timeout','Истекло время ожидания'],['session','Сеанс изменился']])
   const type=['user_unauthorized','general_unauthorized_scope','general_argument_invalid','row_invalid_structure','document_invalid_structure','table_not_found','database_not_found','row_already_exists','general_rate_limit_exceeded'].includes(e?.type)?' · '+e.type:''
   if(Number.isInteger(code)&&code>=100&&code<=599)return stage+' · HTTP '+code+type+' · '+(reason||'Ошибка сервера')
   return stage+' · '+(local.get(e?.message)||(!navigator.onLine?'Нет сети':e instanceof TypeError?'Не удалось выполнить запрос или обработать данные':'Проверка не удалась'))
@@ -515,7 +515,15 @@ const journal=(()=>{
       else reportDigest(owner,'В профиле нет подписки на уведомления.')
      }else{
       reportDigest(owner,!combined.length?'В журнале нет записей.':'Переход на основную базу ещё не завершён.')
-      if(!combined.length)reportMigration(owner,'empty')
+      if(!combined.length){
+       reportMigration(owner,'empty')
+       // A subscription can predate the first note. Never overwrite counts
+       // if a missing backup could be hiding a non-empty primary journal.
+       if(primaryEnabled(owner)&&(confirmed.ritm_digest||localStorage.getItem('ritm.digestCleanup.'+owner))&&
+          (!confirmed.ritm_digest||!await journalTable.hasRows(api))&&!stale()){
+        publishDigest(owner,confirmed,[])
+       }
+      }
       else if(!confirmed.ritm_bridge&&!secret)reportMigration(owner,'error')
       mirror(owner,version,confirmed,combined)
      }
@@ -571,7 +579,13 @@ const journal=(()=>{
   if(hint)hint.textContent=uid?status:'Без входа записи остаются только на устройстве.'
  }
  try{switchTo(localStorage.getItem(active)||'')}catch{warning='Не удалось открыть локальную копию';render()}
- window.addEventListener('online',()=>account?sync():window.retryAccount?.())
+ function resume(){
+  digestAttempt=0
+  if(account)sync()
+  else window.retryAccount?.(true)
+ }
+ window.addEventListener('online',resume)
+ window.addEventListener('pageshow',e=>{if(e.persisted)resume()})
  window.addEventListener('offline',()=>{if(pending()&&!locked)label(waiting)})
  window.addEventListener('storage',e=>{
   if((e.key===active&&(e.newValue||'')!==uid)||(uid&&e.key===storage()&&encrypted(e.newValue)!==encrypted(e.oldValue))){
@@ -582,16 +596,17 @@ const journal=(()=>{
    else if(!editor.open)location.reload()
   }
  })
- document.addEventListener('visibilitychange',()=>{if(!document.hidden)sync()})
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)resume()})
  editor.addEventListener('close',queue)
  setInterval(()=>{if(!document.hidden)sync()},30000)
  // Only share aggregates for a subscription authorized on an unlocked device.
  // Publish only verified counts. A disabled subscription always wins in the
  // sender, even if a stale browser writes its old snapshot after cleanup.
  function publishDigest(owner,prefs,data){
-  if(!primaryEnabled(owner)||locked||loading||!navigator.onLine||digestJob)return
+  if(!primaryEnabled(owner)||locked||loading||!navigator.onLine)return
+  if(digestJob){digestJob.repeat=true;return}
   const cfg=prefs.ritm_digest
-  if(cfg&&(!data||!prefs.ritm_v1))return reportDigest(owner,'Нет проверенной копии журнала.')
+  if(cfg&&(!data||(!prefs.ritm_v1&&data.length)))return reportDigest(owner,'Нет проверенной копии журнала.')
   if(cfg&&!cfg.sub?.endpoint)return reportDigest(owner,'Подписка неполная. Включи уведомления заново.')
   if(cfg&&secret&&!authorized(cfg))return reportDigest(owner,'Не подтверждено согласие на сводки. Выключи и снова включи уведомления на телефоне.')
   let stage='Подготовка сводки'
@@ -621,7 +636,14 @@ const journal=(()=>{
      {'X-Appwrite-Project':client.config.project,'content-type':'application/json',accept:'application/json'},body)
    }
    const valid=row=>row?.$id===rowId&&row.$permissions?.length===3&&permissions.every(p=>row.$permissions.includes(p))
-   const payload=cfg?JSON.stringify({v:2,stamp,counts:counters(cfg,prefs.ritm_v1,data).counts}):null
+   let payload=null
+   if(cfg){
+    const {am,pm,zone}=cfg
+    if(![am,pm].every(h=>typeof h==='string'&&/^(?:[01]\d|2[0-3])$/.test(h))||
+       typeof zone!=='string'||!zone||zone.length>100)throw Error('schedule')
+    const {counts}=counters(cfg,prefs.ritm_v1||'',data)
+    payload=JSON.stringify({v:2,stamp,counts,schedule:{am,pm,zone}})
+   }
    if(payload&&payload.length>16383)throw Error('size')
    stage='Чтение сводки'
    let old
@@ -647,7 +669,7 @@ const journal=(()=>{
    }
    guard()
    if(!cfg)localStorage.removeItem('ritm.digestCleanup.'+owner)
-   reportDigest(owner,cfg?'Сводка проверена в новой базе.':'Уведомления отключены.')
+   reportDigest(owner,cfg?'Сводка проверена, расписание сохранено в новой базе.':'Уведомления отключены.')
    lastDigest=stamp
    digestAttempt=Date.now()+900000
   }
@@ -656,7 +678,11 @@ const journal=(()=>{
     digestAttempt=0
     reportDigest(owner,digestError(stage,e))
    }
-  }).finally(()=>{if(job===digestJob)digestJob=null})
+  }).finally(()=>{
+   if(job!==digestJob)return
+   digestJob=null
+   if(job.repeat&&owner===account&&owner===uid)queue()
+  })
  }
  function consent(cfg){return JSON.stringify([cfg.device,cfg.zone,cfg.sub.endpoint])}
  function counters(cfg,s,data){

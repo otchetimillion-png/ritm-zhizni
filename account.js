@@ -252,6 +252,7 @@
  am.onchange=pm.onchange=()=>configure(false,true)
  // Newest first. Continue sequential integer versions.
  const releases=[
+  ['45','2026-12-26','При открытии приложения записи и расписание уведомлений автоматически копируются в новую базу.'],
   ['44','2026-12-25','В уведомлениях можно проверить сохранение сводки и узнать причину сбоя.'],
   ['43','2026-12-25','Сводки используют счётчики из новой базы. Текст задач в них не попадает.'],
   ['42','2026-12-25','Приложение сообщает статус перехода на новую базу без текста и количества записей.'],
@@ -515,6 +516,6 @@
 
  find('#leave').onclick=()=>dialog.close()
  dialog.onclose=()=>{input(verify).value='';resetName()}
- window.retryAccount=()=>run(restore)
+ window.retryAccount=(automatic=false)=>{if(!busy&&!token&&(!automatic||!checked||user))return run(restore)}
  show();run(restore)
 })()

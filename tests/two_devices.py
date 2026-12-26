@@ -18,10 +18,12 @@ window.RitmSDK={Client:class{setEndpoint(){return this}setProject(){return this}
   if(window.digestDenied&&method==='post')throw Object.assign(Error('Sensitive server detail'),{code:403,type:'user_unauthorized'})
   if(window.digestDown)throw Error('offline')
   if(method==='get'){
+   window.digestReads=(window.digestReads||0)+1
    if(!window.digestRow)throw Object.assign(Error('missing'),{code:404})
    return structuredClone(window.digestRow)
   }
   if(method==='delete'){window.digestRow=null;return}
+  window.digestWrites=(window.digestWrites||0)+1
   window.digestRow={$id:body.rowId||url.pathname.split('/').pop(),$permissions:body.permissions,...body.data}
   return structuredClone(window.digestRow)
  }
@@ -106,6 +108,10 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
         key=phone.input_value('#vaultPanel textarea')
         phone.click('[data-action=confirm]');phone.fill('#vaultPanel input',key);phone.click('[data-action=enable]')
         phone.wait_for_selector('[data-action=reveal]');phone.click('#leave')
+    if '--startup' in sys.argv:
+        from startup import check
+        check(phone,add,checked,prefs,table,receipts,device,reopen,'--plain' in sys.argv)
+        browser.close();server.shutdown();sys.exit(0)
     if '--digest' in sys.argv:
         from digest_check import check
         check(phone,add,checked,prefs)
@@ -260,7 +266,7 @@ with tempfile.TemporaryDirectory() as td, sync_playwright() as pw:
         sys.exit(0)
     pc.wait_for_function("journal.readTrial==='verified'")
     pc.click('.guest')
-    assert 'Версия 44' in pc.locator('#profile').text_content()
+    assert 'Версия 45' in pc.locator('#profile').text_content()
     assert 'как основная' in pc.locator('#trialStatus').text_content()
     pc.click('#leave')
     print('PASS automatic rollout and profile status')
