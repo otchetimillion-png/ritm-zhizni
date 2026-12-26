@@ -13,7 +13,25 @@ async function run(){
  assert.equal(evening.source,'digest_v2')
  assert.equal(evening.msg.body,'Итоги дня. Выполнено '+done+' из '+(left+done)+'. Осталось — '+left+'.')
  assert.equal((await read(row,'09')).msg.body,'Доброе утро! На сегодня осталось дел — '+left+'.')
- assert.deepEqual(await read(row,'11'),{})
+ assert.deepEqual(await read(row,'11'),{timing:'digest_v2'})
+ assert.equal(evening.timing,'digest_v2')
+ const withConfig=cfg=>({...user,prefs:{...prefs,ritm_digest:cfg}})
+ const {am,pm,zone,...subscription}=prefs.ritm_digest
+ const noHours=withConfig(subscription)
+ assert.deepEqual(await read(row,'18',noHours),evening)
+ const old=await read({...row,payload:JSON.stringify({...value,schedule:undefined})})
+ assert.equal(old.timing,'profile')
+ assert.equal(old.source,'digest_v2')
+ const changed=withConfig({...prefs.ritm_digest,pm:'20'})
+ assert.deepEqual(await read(row,'18',changed),{timing:'profile'})
+ assert.equal((await read(row,'20',changed)).timing,'profile')
+ for(const schedule of [null,{}, {am,pm,zone:'bad/zone'}, {am,pm:'23',zone}]){
+  const invalid={...row,payload:JSON.stringify({...value,schedule})}
+  assert.equal((await read(invalid)).timing,'profile')
+  assert.deepEqual(await read(invalid,'18',noHours),{})
+ }
+ if(prefs.ritm_secure||prefs.ritm_v1.startsWith('E1.'))
+  assert.deepEqual(await read(row,'18',withConfig({...prefs.ritm_digest,consent:null})),{})
  assert.deepEqual(await read(row,'18',{...user,prefs:{}}),{})
  for(const r of [{...row,$permissions:[]},{...row,payload:'bad'},{...row,payload:JSON.stringify({...value,stamp:'old'})}]){
   const fallback=await read(r)
@@ -61,7 +79,7 @@ async function run(){
   const failed=mode==='send-failure'
   const pair=flag=>({digest_v2:Number(flag&&!outage),profile:Number(flag&&outage)})
   assert.equal(sent,Number(attempted))
-  assert.deepEqual(result,{mode:preview?'preview':'schedule',sources:pair(selected),
+  assert.deepEqual(result,{mode:preview?'preview':'schedule',schedules:pair(selected),acceptedSchedules:pair(attempted&&!failed),sources:pair(selected),
    ready:pair(ready),accepted:pair(attempted&&!failed),errors:pair(failed),
    sent:Number(attempted&&!failed),failed:Number(failed),aborted:Number(mode==='abort')})
  }
