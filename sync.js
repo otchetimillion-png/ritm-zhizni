@@ -361,6 +361,33 @@ const journal=(()=>{
    if(next&&next!==state)reportMigration(owner,next)
   })
  }
+ // Let regular synchronization, digest publishing and the initial receipt finish first.
+ let auditTimer,auditing=false,auditAfter=0,auditOwner='',auditRevision=-1,auditForced=false
+ function scheduleAudit(owner,version,synced,force){
+  if(typeof migrationAudit==='undefined'||!primaryEnabled(owner))return
+  auditForced ||= force
+  clearTimeout(auditTimer)
+  const key=secret,until=Date.now()+30000
+  function guard(){
+   if(!primaryEnabled(owner)||revision!==version||key!==secret||locked||loading||running||
+      digestJob||!navigator.onLine||localStorage.getItem(active)!==owner||Date.now()>until)throw Error('stale')
+  }
+  async function start(){
+   if(Date.now()>until||!primaryEnabled(owner)||revision!==version)return
+   if(auditing||digestJob||receipts.get(owner)?.busy){
+    auditTimer=setTimeout(start,350);return
+   }
+   if(!auditForced&&auditRevision===version&&auditOwner===owner&&Date.now()<auditAfter)return
+   auditing=true
+   try{
+    guard()
+    auditOwner=owner;auditAfter=Date.now()+60000;auditRevision=version;auditForced=false
+    if(await migrationAudit.run({api,owner,key,decode,authorized,guard,synced}))auditAfter=Date.now()+900000
+   }catch{/* An unavailable reporting column must not affect the journal. */}
+   finally{auditing=false}
+  }
+  auditTimer=setTimeout(start,450)
+ }
  function trialMessage(){
   if(!primaryEnabled(uid)||locked||loading)return ''
   if(trial==='fallback')return 'Переход приостановлен. Повторим синхронизацию автоматически.'
@@ -389,13 +416,15 @@ const journal=(()=>{
    if(stale())return
    if(me.$id!==owner)throw Error('session')
    const s=me.prefs.ritm_v1
-   if(!s&&!me.prefs.ritm_off&&!me.prefs.ritm_bridge&&primaryEnabled(owner)&&
-      (secret||me.prefs.ritm_secure||await journalTable.hasRows(api))){
+   const probe=!s&&!me.prefs.ritm_off&&!me.prefs.ritm_bridge&&primaryEnabled(owner)
+   if(probe)stage='Проверка наличия записей'
+   if(probe&&(secret||me.prefs.ritm_secure||await journalTable.hasRows(api))){
     if(stale())return
     if(!secret)lock()
     else {label(recoveredNotice);reportDigest(owner,'Резервная копия недоступна.')}
     return
    }
+   stage='Проверка резервной копии'
    if((encrypted(s)||me.prefs.ritm_secure)&&!secret){lock();return}
    if(secret&&!encrypted(s)){
     if(me.prefs.ritm_secure||!s||!me.prefs.ritm_off||vault.open(secret,'disable:'+owner,me.prefs.ritm_off)!=='confirmed')throw Error('retry')
@@ -451,7 +480,7 @@ const journal=(()=>{
      reportDigest(owner,digestError('Сверка журнала',err))
      setTrial('fallback')
      const conflict=err.code===409||err.message==='conflict'
-     if(!conflict&&err.code!==401)reportMigration(owner,'error')
+     if(!conflict&&err.code!==401){reportMigration(owner,'error');scheduleAudit(owner,version,false,false)}
      reportMirror(conflict?'Записи изменились на другом устройстве. Повторим сверку.':'Переход отложен. Повторим автоматически.')
      if(pending())label(waiting)
      clearTimeout(mirrorTimer)
@@ -512,12 +541,14 @@ const journal=(()=>{
       setTrial('verified')
       reportMirror('Резервная копия проверена')
       reportMigration(owner,'verified')
+      scheduleAudit(owner,version,true,manual===true||changed)
       if(confirmed.ritm_digest||localStorage.getItem('ritm.digestCleanup.'+owner))publishDigest(owner,confirmed,combined)
       else reportDigest(owner,'В профиле нет подписки на уведомления.')
      }else{
       reportDigest(owner,!combined.length?'В журнале нет записей.':'Переход на основную базу ещё не завершён.')
       if(!combined.length){
        reportMigration(owner,'empty')
+       scheduleAudit(owner,version,true,manual===true)
        // A subscription can predate the first note. Never overwrite counts
        // if a missing backup could be hiding a non-empty primary journal.
        if(primaryEnabled(owner)&&(confirmed.ritm_digest||localStorage.getItem('ritm.digestCleanup.'+owner))&&
@@ -532,7 +563,10 @@ const journal=(()=>{
    }
   }catch(e){
    if(!stale())reportDigest(owner,digestError(stage,e))
-   if(!stale()&&e.message==='limit')reportMigration(owner,'error')
+   if(!stale()&&e.code!==401&&(e.message==='limit'||stage==='Проверка наличия записей')){
+    reportMigration(owner,'error')
+    scheduleAudit(owner,version,false,false)
+   }
    if(!stale()&&primaryEnabled(owner)){setTrial('fallback');reportMirror('Не удалось подтвердить резервную копию.')}
    if(!stale()&&e.message==='key'){lock();return}
    if(!stale())label(e.message==='limit'?'Облако заполнено. Изменения остались на устройстве. Не удаляй приложение.':e.code===401||e.message==='session'?'Войди заново для синхронизации':'Нет синхронизации · Записи на устройстве')
@@ -740,7 +774,7 @@ const journal=(()=>{
    }
    const updated=await api.updatePrefs({prefs})
    if(updated.$id===uid){
-    digestJob=null;lastDigest='';digestAttempt=0
+    digestJob=null;lastDigest='';digestAttempt=0;auditAfter=0
     if(!cfg)publishDigest(uid,updated.prefs,null)
    }
    return updated
