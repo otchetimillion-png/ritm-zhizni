@@ -75,8 +75,8 @@ const rescueUI=(()=>{
      changed=true
     }
     return changed
-   })).then(()=>failed.delete(scope)).catch(()=>failed.add(scope))
-  }catch{failed.add(journal.scope)}
+   })).then(()=>failed.delete(scope)).catch(()=>{failed.add(scope);if(scope===journal.scope)window.ritmHealth?.note('backup')})
+  }catch{failed.add(journal.scope);window.ritmHealth?.note('backup')}
   return tail
  }
  function button(title,fn,style='on',parent=body){

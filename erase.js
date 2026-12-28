@@ -79,6 +79,7 @@ function setupErasure({api,security,current,detach,unsubscribe}){
    if(current()?.$id!==owner||!box.open)return
    if(result.responseStatusCode!==200)throw Error('server')
    const data=JSON.parse(result.responseBody)
+   if(['partial','uncertain','unavailable','mail-no-id','save-failed'].includes(data.state))window.ritmHealth?.note('erase')
    if(send&&data.state==='sent'&&data.challenge){
     challenge=data.challenge;code.value='';warning.hidden=true;verify.hidden=false
     el('#eraseTitle').textContent='Подтверди удаление'
@@ -97,7 +98,7 @@ function setupErasure({api,security,current,detach,unsubscribe}){
    else if(data.state==='wait')msg.textContent='Подожди минуту перед повторным запросом.'
    else if(data.state==='login')msg.textContent='Войди заново и подтверди почту.'
    else throw Error('server')
-  }catch{msg.textContent=send?'Не удалось подтвердить отправку. Попробуй позже.':'Нет подтверждения от сервера. Проверь состояние аккаунта перед повтором.'}
+  }catch{if(navigator.onLine)window.ritmHealth?.note('erase');msg.textContent=send?'Не удалось подтвердить отправку. Попробуй позже.':'Нет подтверждения от сервера. Проверь состояние аккаунта перед повтором.'}
   finally{busy=false;controls();if(challenge)code.focus();else if(!verify.hidden)el('#eraseAgain').focus();else cancel.focus()}
  }
  el('#eraseSend').onclick=el('#eraseAgain').onclick=()=>act('request')

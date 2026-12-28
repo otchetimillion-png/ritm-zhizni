@@ -100,7 +100,7 @@
   find('#leave').textContent=user?'Закрыть':'Продолжить без входа'
   window.paintAccount()
  }
- async function run(action){
+ async function run(action,auth=false){
   if(busy)return
   busy=true;msg.textContent='Подключение…'
   const controls=dialog.querySelectorAll('form button, input, select, #logout')
@@ -108,6 +108,7 @@
   dialog.querySelectorAll('[role=textbox]').forEach(el=>el.inert=true)
   try{msg.textContent=await action()||''}
   catch(e){
+   if((auth||action===restore)&&navigator.onLine&&![400,401].includes(e.code))window.ritmHealth?.note('auth')
    msg.textContent=e.code===429?'Слишком много попыток. Попробуй позже.':token&&[400,401].includes(e.code)?'Проверь код или запроси новый.':'Не удалось подключиться. Проверь интернет и повтори попытку.'
   }finally{busy=false;dialog.querySelectorAll('[role=textbox]').forEach(el=>el.inert=false);controls.forEach(el=>el.disabled=false);lockSchedule()}
  }
@@ -123,11 +124,11 @@
   if(user)return
   const result=await api.createEmailToken({email:input(login).value.trim(),userId:ID.unique()})
   token=result.$id;input(verify).value='';show()
- })}
+ },true)}
  verify.onsubmit=e=>{e.preventDefault();run(async()=>{
   await api.createSession({tokenId:token,secret:input(verify).value})
   checked=false;token='';login.reset();verify.reset();show();await restore()
- })}
+ },true)}
  person.onsubmit=e=>{e.preventDefault();if(fields.hidden||saveName.hidden)return;run(async()=>{
   const name=input(person).value.trim()
   if(!name)return 'Введи имя'
@@ -234,7 +235,7 @@
     const reg=await navigator.serviceWorker.ready
     await reg.showNotification('Ритм жизни',{body:'Сводки включены на '+am.selectedOptions[0].text+' и '+pm.selectedOptions[0].text+'.',icon:'./bell-192.png',tag:'ritm-test'})
    }
-  }catch(e){info.textContent=e.message==='limit'?'В облаке недостаточно места для сводок.':'Не удалось завершить настройку. Проверь интернет, разрешения и повтори.'}
+  }catch(e){if(navigator.onLine&&e.name!=='NotAllowedError')window.ritmHealth?.note('push');info.textContent=e.message==='limit'?'В облаке недостаточно места для сводок.':'Не удалось завершить настройку. Проверь интернет, разрешения и повтори.'}
   finally{
    busy=false
    const message=info.textContent
@@ -252,6 +253,7 @@
  am.onchange=pm.onchange=()=>configure(false,true)
  // Newest first. Continue sequential integer versions.
  const releases=[
+  ['49','2026-12-28','Диагностика работы приложения. В отчёте сохраняются день и тип сбоя без текста записей, почты и кодов.'],
   ['48','2026-12-28','Приложение автоматически сверяет записи и настройки уведомлений при переносе. В отчёт входят только количества, статусы и время проверки.'],
   ['47','2026-12-28','В разделе «Безопасность» можно удалить аккаунт и записи по коду из письма.'],
   ['46','2026-12-26','Настройки доставки сводок сохраняются отдельно от записей и почты.'],

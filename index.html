@@ -173,6 +173,7 @@ nav{z-index:2}
 <small>Вход пока недоступен. Перед удалением приложения сохрани копию записей.</small>
 <form method="dialog"><button class="active">Продолжить без входа</button><button type="button" class="on" onclick="rescueUI.open()">Восстановление</button></form>
 </dialog><dialog id="editor"><form id="form"><header><button type=button onclick="editor.close()">Отмена</button><button>Готово</button></header><div id="saveError" role="alert"></div><div id="speechPanel" hidden><small id="speechHint" role="status"></small><button type="button" class="on" id="parseSpeech">Определить дату из текста</button></div><input type=date required id="ritmDateField"><textarea id=entry placeholder="Что нужно сделать?" rows=3 required></textarea><button type=button class=danger id="removeNote">Удалить запись</button></form></dialog>
+<script src="./health.js"></script>
 <script>
 const key=d=>[d.getFullYear(),d.getMonth()+1,d.getDate()].map(x=>String(x).padStart(2,'0')).join('-'), date=s=>new Date(s+'T12:00:00'), shift=(s,n)=>{let d=date(s);d.setDate(d.getDate()+n);return key(d)},fmt=(s,opt={day:'numeric',month:'long'})=>date(s).toLocaleDateString('ru',opt),esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
 let today=key(new Date()),day=today,page=0,idx,warning='',notes=[]
@@ -190,6 +191,7 @@ function commitEdit(change){
   journal.saveLocal()
  }catch(err){
   notes=previous
+  if(!['stale','locked'].includes(err.message))window.ritmHealth?.note(err.name==='QuotaExceededError'?'quota':'save')
   const message=err.message==='stale'?'Записи изменились в другой вкладке. Скопируй текст и обнови страницу.':
    'Не удалось сохранить на устройстве. Проверь свободное место и доступ к хранилищу.'
   if(editor.open)document.getElementById('saveError').textContent=message+' Можно повторить попытку.'
@@ -292,6 +294,6 @@ setInterval(refresh,15000);document.addEventListener('visibilitychange',refresh)
 
 if('serviceWorker' in navigator){
 navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='ritm-today'&&!editor.open){refresh();day=today;go(0)}})
-navigator.serviceWorker.register('./sw.js').catch(()=>{document.querySelector('#warning').textContent='Офлайн-режим недоступен'})
+navigator.serviceWorker.register('./sw.js').catch(()=>{if(navigator.onLine)window.ritmHealth?.note('worker');document.querySelector('#warning').textContent='Офлайн-режим недоступен'})
 }
 </script><script src="./voice.js"></script><script src="./backup.js"></script><script src="./sdk.js"></script><script src="./nacl-fast.min.js"></script><script src="./vault.js"></script><script src="./tables.js"></script><script src="./migration.js"></script><script src="./sync.js"></script><script src="./erase.js"></script><script src="./account.js"></script></html>

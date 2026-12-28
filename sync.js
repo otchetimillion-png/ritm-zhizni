@@ -383,7 +383,7 @@ const journal=(()=>{
     guard()
     auditOwner=owner;auditAfter=Date.now()+60000;auditRevision=version;auditForced=false
     if(await migrationAudit.run({api,owner,key,decode,authorized,guard,synced}))auditAfter=Date.now()+900000
-   }catch{/* An unavailable reporting column must not affect the journal. */}
+   }catch(e){if(owner===account&&navigator.onLine&&e.message!=='stale')window.ritmHealth?.note('audit')}
    finally{auditing=false}
   }
   auditTimer=setTimeout(start,450)
@@ -480,7 +480,7 @@ const journal=(()=>{
      reportDigest(owner,digestError('Сверка журнала',err))
      setTrial('fallback')
      const conflict=err.code===409||err.message==='conflict'
-     if(!conflict&&err.code!==401){reportMigration(owner,'error');scheduleAudit(owner,version,false,false)}
+     if(!conflict&&err.code!==401){if(navigator.onLine)window.ritmHealth?.note('sync');reportMigration(owner,'error');scheduleAudit(owner,version,false,false)}
      reportMirror(conflict?'Записи изменились на другом устройстве. Повторим сверку.':'Переход отложен. Повторим автоматически.')
      if(pending())label(waiting)
      clearTimeout(mirrorTimer)
@@ -562,6 +562,7 @@ const journal=(()=>{
     }else queue()
    }
   }catch(e){
+   if(!stale()&&navigator.onLine&&e.code!==401&&!['key','session','stale'].includes(e.message))window.ritmHealth?.note(e.message==='limit'?'cloud':e.name==='QuotaExceededError'?'quota':'sync')
    if(!stale())reportDigest(owner,digestError(stage,e))
    if(!stale()&&e.code!==401&&(e.message==='limit'||stage==='Проверка наличия записей')){
     reportMigration(owner,'error')
@@ -578,6 +579,7 @@ const journal=(()=>{
  }
  function connect(client,user){
   api=client;account=user?.$id||''
+  window.ritmHealth?.connect(client,account)
   if(uid!==account)switchTo(account)
   if(uid&&(encrypted(user.prefs.ritm_v1)||user.prefs.ritm_secure)&&!secret&&!loading&&!locked)lock()
   rescueUI.capture(notes)
@@ -724,6 +726,7 @@ const journal=(()=>{
   publish().catch(e=>{
    if(job===digestJob){
     digestAttempt=0
+    if(navigator.onLine&&e.message!=='stale')window.ritmHealth?.note('digest')
     reportDigest(owner,digestError(stage,e))
    }
   }).finally(()=>{
