@@ -252,6 +252,7 @@
  am.onchange=pm.onchange=()=>configure(false,true)
  // Newest first. Continue sequential integer versions.
  const releases=[
+  ['47','2026-12-28','В разделе «Безопасность» можно удалить аккаунт и записи по коду из письма.'],
   ['46','2026-12-26','Настройки доставки сводок сохраняются отдельно от записей и почты.'],
   ['45','2026-12-26','При открытии приложения записи и расписание уведомлений автоматически копируются в новую базу.'],
   ['44','2026-12-25','В уведомлениях можно проверить сохранение сводки и узнать причину сбоя.'],
@@ -518,5 +519,7 @@
  find('#leave').onclick=()=>dialog.close()
  dialog.onclose=()=>{input(verify).value='';resetName()}
  window.retryAccount=(automatic=false)=>{if(!busy&&!token&&(!automatic||!checked||user))return run(restore)}
+ if(typeof setupErasure==="function")setupErasure({api,security,current:()=>user,unsubscribe:unsubscribeLocal,
+  detach:()=>{user=null;token='';journal.connect(api,null);dialog.close();show()}})
  show();run(restore)
 })()

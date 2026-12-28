@@ -105,6 +105,17 @@ nav{z-index:2}
 #rescueBody input[type=password]{border:1px solid var(--ink)}
 #rescueMsg:not(:empty){display:block;padding:10px 0;color:var(--ink)}
 #profile #recoveryButton{color:var(--ink)}
+#profile #eraseOpen{color:#ff8989;border-top:1px solid var(--line);border-radius:0;padding:14px 0}
+#erase{width:min(92vw,430px);max-height:88dvh;overflow:auto}
+#erase button{width:100%;margin-top:10px;border-radius:14px}
+#eraseAddress{color:var(--muted);overflow-wrap:anywhere}
+#erase p{font-size:15px;margin:12px 0}
+#erase p:empty{display:none}
+#erase input{display:block;width:100%;font-size:20px;letter-spacing:.18em;border:2px solid var(--ink);border-radius:12px;padding:12px;margin:10px 0;background:var(--field);color:inherit}
+#erase input::placeholder{letter-spacing:normal}
+#eraseConfirm{background:#ff9696;color:#28090b;font-weight:650}
+#erase button:disabled{opacity:.5}
+.light #profile #eraseOpen{color:#ab1919}
 </style>
 <svg id="lights" aria-hidden="true" viewBox="0 0 390 38" preserveAspectRatio="none">
  <defs>
@@ -283,4 +294,4 @@ if('serviceWorker' in navigator){
 navigator.serviceWorker.addEventListener('message',e=>{if(e.data==='ritm-today'&&!editor.open){refresh();day=today;go(0)}})
 navigator.serviceWorker.register('./sw.js').catch(()=>{document.querySelector('#warning').textContent='Офлайн-режим недоступен'})
 }
-</script><script src="./voice.js"></script><script src="./backup.js"></script><script src="./sdk.js"></script><script src="./nacl-fast.min.js"></script><script src="./vault.js"></script><script src="./tables.js"></script><script src="./sync.js"></script><script src="./account.js"></script></html>
+</script><script src="./voice.js"></script><script src="./backup.js"></script><script src="./sdk.js"></script><script src="./nacl-fast.min.js"></script><script src="./vault.js"></script><script src="./tables.js"></script><script src="./sync.js"></script><script src="./erase.js"></script><script src="./account.js"></script></html>

@@ -41,7 +41,8 @@ const rescueUI=(()=>{
      r.onsuccess=()=>{
       try{
        list=r.result||[]
-       if(update&&update(list))store.put(list,scope)
+       if(update==='erase')store.delete(scope)
+       else if(update&&update(list))store.put(list,scope)
       }catch{tx.abort()}
      }
     }catch(e){reject(e)}finally{db.close()}
@@ -236,5 +237,11 @@ const rescueUI=(()=>{
   list.onchange=update;update()
   button('Назад',home)
  }
- return {open,dismiss,capture,get failed(){return failed.has(journal.scope)}}
+ async function erase(id){
+  const scope='account:'+id
+  await tail
+  await transaction(scope,'erase')
+  failed.delete(scope)
+ }
+ return {open,dismiss,capture,erase,get failed(){return failed.has(journal.scope)}}
 })()
